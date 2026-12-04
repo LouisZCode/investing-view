@@ -40,6 +40,7 @@ A minimal, personal TradingView replacement with **no account limits**. Next mil
 | 2026-12-04 | Look saved in local `settings.json` (not browser storage) | Survives browser changes; per-person like the watchlist |
 | 2026-12-04 | Manager + Context Masters installed with **zero** CMs | Project young (3 files, 1 session); CMs are earned, not planned |
 | 2026-12-04 | Drawing engine = `lightweight-charts-drawing` 0.11.2 (MIT), vendored; drawings per symbol in local `drawings/<id>.json`, shared across timeframes, UTC times | Free, 86 TV-style tools, no deps; same "local file" model as watchlist/settings |
+| 2026-12-04 | P/E column beside the price axis = price ÷ current TTM diluted EPS (SEC EDGAR); current data only, reference only | Luis wants to see the multiple at each price to judge how much cheaper a buy is; SEC is free/official, Yahoo P/E needs a crumb (429) |
 
 ## Manager & Context Masters organization (installed 2026-12-04)
 

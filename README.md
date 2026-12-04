@@ -15,6 +15,8 @@ Moving averages: **SMA 50 / SMA 200** (on by default) and **EMA 20 / EMA 50** (o
 
 **Customize the look:** click a candle or a moving-average line (or its name in the legend) to open a small panel: candles = up/down color, lines = color + thickness. Every change applies instantly and auto-saves to `settings.json` (local, gitignored), so it survives restarts. Delete `settings.json` to go back to the defaults.
 
+**P/E column:** right of the price axis, for US stocks: P/E = price ÷ earnings per share of the last 4 quarters (SEC filings). Labels at 5x, 10x, 15x…, a badge for the current price and one that follows the cursor. Hover the "P/E" header for the EPS and quarter used. ETFs/FX/crypto show "n/a", loss-making companies "loss".
+
 **Drawings:** the drawing engine ([lightweight-charts-drawing](https://github.com/deepentropy/lightweight-charts-drawing), MIT, 86 TradingView-style tools) is installed; a toolbar is coming. Until then a tool can be armed from the browser console, e.g. `iv.drawings.setTool("trend-line")`, then click twice on the chart. Drawings are saved per symbol and shared by all timeframes.
 
 No dependencies (Python stdlib + vendored TradingView Lightweight Charts v5.3.0, Apache 2.0).

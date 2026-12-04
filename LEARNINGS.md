@@ -29,6 +29,9 @@
 ### 2026-12-04 — Fundamentals (EPS / P/E)
 - Yahoo `ws/fundamentals-timeseries` returns empty series without a session; `v7/finance/quote` (trailingPE) answers 401 without a crumb, and `/v1/test/getcrumb` answered **429 Too Many Requests**. Don't build on it.
 - SEC EDGAR is free and official: `data.sec.gov/api/xbrl/companyconcept/CIK<10 digits>/us-gaap/EarningsPerShareDiluted.json`, header `User-Agent: <app> <contact email>` required. Ticker → CIK via `www.sec.gov/files/company_tickers.json` (10,348 tickers). Facts carry `start`/`end`/`fp` (Q1–Q3, FY); there is no Q4 fact → Q4 = FY − 9-month YTD. US filers only.
+- SEC answers **403** to a User-Agent with a GitHub noreply address (`…@users.noreply.github.com`) or no email; a normal email works. `pool.py` reads it from the local `git config user.email` so it stays out of the public repo.
+- Coverage of Luis's list: 10 stocks get EPS; RDW and NVTS are loss-making (negative TTM EPS); ETFs (SPY, QQQ, VOO), `.DE`, FX, crypto, indices have none.
+- A quarter appears only once its 10-Q/10-K is filed (weeks after the earnings call): on 2026-12-04 NVDA's latest SEC quarter still ended 2026-07-26.
 
 ### 2026-12-04 — Others checked
 - Binance (`api.binance.com/api/v3/klines`, `wss://stream.binance.com:9443/ws/<pair>@kline_1m`) and Coinbase (`api.exchange.coinbase.com/products/BTC-USD/candles`) work without keys. Binance has USDT pairs, not USD.
@@ -55,6 +58,7 @@
 
 ### 2026-12-04
 - `pkill -f "python3 server.py"` misses the server on Homebrew Python (the process shows as `Python server.py`). Use `kill $(lsof -ti :8765)`.
+- `requestAnimationFrame` loops **stop in background tabs** (`document.visibilityState === "hidden"`), which includes the Playwright Brave window when it isn't in front. Anything painted only from rAF goes stale there → add a `setInterval` fallback.
 - Playwright `waitForFunction(() => fetch(...).then(...))` returns at once: the returned Promise counts as truthy. Poll with `page.evaluate` instead.
 - The Brave-Pi window is shared: if Luis uses the app in it during a test, state (`iv.sym`, selected symbol) changes under the test. Re-check `state.id` before asserting.
 - Playwright (Brave-Pi over CDP) element clicks can time out with "waiting for element to be stable" when the window is in the background. Use `page.mouse.click(x, y)` or `page.evaluate` instead.
