@@ -13,14 +13,30 @@ import pool
 PORT = int(os.environ.get("PORT", 8765))
 STATIC = os.path.join(pool.ROOT, "static")
 SETTINGS = os.path.join(pool.ROOT, "settings.json")   # personal chart look, gitignored
+DRAWINGS = os.path.join(pool.ROOT, "drawings")        # personal drawings, one file per symbol, gitignored
 
 
-def read_settings():
+def read_json(path, default):
     try:
-        with open(SETTINGS) as f:
+        with open(path) as f:
             return json.load(f)
     except FileNotFoundError:
-        return {}
+        return default
+
+
+def write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"                                   # write-then-rename: never a half-written file
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, path)
+
+
+def drawings_path(sid):
+    """Only watchlist ids get a file (also blocks ../ paths)."""
+    if not pool.symbol_by_id(sid):
+        raise ValueError("unknown symbol")
+    return os.path.join(DRAWINGS, sid + ".json")
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -43,7 +59,9 @@ class Handler(SimpleHTTPRequestHandler):
             if url.path == "/api/symbols":
                 return self._json(pool.load_symbols())
             if url.path == "/api/settings":
-                return self._json(read_settings())
+                return self._json(read_json(SETTINGS, {}))
+            if url.path == "/api/drawings":
+                return self._json(read_json(drawings_path(q.get("id", "")), []))
             if url.path == "/api/quotes":
                 return self._json(pool.fetch_all_quotes())
             if url.path == "/api/candles":
@@ -57,22 +75,26 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
     def do_POST(self):
-        if urllib.parse.urlparse(self.path).path != "/api/settings":
-            return self._json({"error": "not found"}, 404)
+        url = urllib.parse.urlparse(self.path)
+        q = dict(urllib.parse.parse_qsl(url.query))
         try:
             data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-            if not isinstance(data, dict):
-                raise ValueError("settings must be a JSON object")
-            tmp = SETTINGS + ".tmp"                       # write-then-rename: never a half-written file
-            with open(tmp, "w") as f:
-                json.dump(data, f, indent=2)
-            os.replace(tmp, SETTINGS)
+            if url.path == "/api/settings":
+                if not isinstance(data, dict):
+                    raise ValueError("settings must be a JSON object")
+                write_json(SETTINGS, data)
+            elif url.path == "/api/drawings":
+                if not isinstance(data, list):
+                    raise ValueError("drawings must be a JSON array")
+                write_json(drawings_path(q.get("id", "")), data)
+            else:
+                return self._json({"error": "not found"}, 404)
             return self._json({"ok": True})
         except Exception as e:
             return self._json({"error": str(e)}, 400)
 
     def log_message(self, fmt, *args):  # quieter console
-        if not any(p in str(args[0] if args else "") for p in ("/api/quotes", "/api/settings")):
+        if not any(p in str(args[0] if args else "") for p in ("/api/quotes", "/api/settings", "/api/drawings")):
             super().log_message(fmt, *args)
 
 

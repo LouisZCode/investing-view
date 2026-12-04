@@ -5,3 +5,4 @@ __pycache__/
 watchlist.json
 settings.json
 settings.json.tmp
+drawings/

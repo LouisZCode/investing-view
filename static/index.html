@@ -73,6 +73,7 @@
 </div>
 
 <script src="/vendor/lightweight-charts-5.3.0.js"></script>
+<script src="/vendor/lightweight-charts-drawing-0.11.2.js"></script>
 <script>
 const TFS = { "1m": 60, "1h": 3600, "1W": 604800, "1M": 2592000 };
 const TZ_SHIFT = -new Date().getTimezoneOffset() * 60;   // show times in local time (CET)
@@ -278,6 +279,8 @@ function closePanel() { panel.hidden = true; }
 
 chart.subscribeClick(p => {
   if (!p.point) return;
+  // a click that belongs to the drawing engine (armed tool or a drawing under the cursor) is not a style click
+  if (drawings.tool() || String(p.hoveredObjectId ?? "").startsWith("lwcd:")) return closePanel();
   const ma = MAS.find(m => m.series === p.hoveredSeries && cfg.mas[m.id].on);
   if (ma) openPanel(ma.id, p.point.x, p.point.y);
   else if (p.hoveredSeries === candles) openPanel("candles", p.point.x, p.point.y);
@@ -287,6 +290,32 @@ document.getElementById("legend").addEventListener("click", e => {
   const id = e.target.dataset.ma; if (id) openPanel(id, e.target.offsetLeft, 16);
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
+
+// ---------- drawings: lightweight-charts-drawing (MIT, 86 TradingView-style tools). Engine only, no toolbar yet.
+// Saved per symbol in drawings/<id>.json with UTC times (the chart itself runs on local-shifted times).
+const drawings = new LightweightChartsDrawing.DrawingManager(chart, candles, { bars: () => bars, magnet: "off" });
+const shiftDrawings = (list, d) => list.map(x => ({ ...x, points: x.points.map(p => ({ ...p, time: p.time + d })) }));
+let drawingsId = null, drawingsLoading = false;
+const drawSaveTimers = {}, drawPending = {};     // per symbol: a switch never drops a pending save
+async function loadDrawings(id) {
+  drawingsId = null; drawings.clear();
+  const saved = await fetch(`/api/drawings?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => []);
+  if (state.id !== id) return;                   // user already switched again
+  drawingsLoading = true;
+  drawings.importJSON(shiftDrawings(Array.isArray(saved) ? saved : [], TZ_SHIFT));
+  drawingsLoading = false; drawingsId = id;
+}
+drawings.on("change", list => {                  // fires on every drag frame -> debounced save
+  if (drawingsLoading || !drawingsId) return;
+  const id = drawingsId, body = JSON.stringify(shiftDrawings(list, -TZ_SHIFT));
+  clearTimeout(drawSaveTimers[id]); drawPending[id] = body;
+  drawSaveTimers[id] = setTimeout(() => { delete drawPending[id]; fetch(`/api/drawings?id=${encodeURIComponent(id)}`, { method: "POST", body }); }, 400);
+});
+// tab closed/reloaded inside the debounce window: send what is pending
+addEventListener("pagehide", () => {
+  for (const [id, body] of Object.entries(drawPending)) navigator.sendBeacon(`/api/drawings?id=${encodeURIComponent(id)}`, body);
+});
+window.iv = { chart, candles, drawings };        // dev handle for the browser console
 
 // ---------- watchlist
 function renderWatchlist() {
@@ -309,7 +338,9 @@ document.getElementById("tfs").addEventListener("click", e => { if (e.target.dat
 
 // ---------- load a symbol
 async function select(id, tf) {
-  state = { id, tf }; localStorage.setItem("iv.sym", id); localStorage.setItem("iv.tf", tf);
+  const symbolChanged = id !== state.id || drawingsId === null;
+  state = { id, tf };
+  if (symbolChanged) loadDrawings(id);           // drawings belong to the symbol, shared by all timeframes localStorage.setItem("iv.sym", id); localStorage.setItem("iv.tf", tf);
   const s = sym(id);
   document.getElementById("sym").textContent = id;
   document.getElementById("name").textContent = s.name;

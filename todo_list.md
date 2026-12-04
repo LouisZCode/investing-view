@@ -9,6 +9,8 @@
 **Proposal-1:** Use the MIT plugin `deepentropy/lightweight-charts-drawing` (86 TradingView-style tools, JSON export/import). Vendor it; store drawings per symbol in a local gitignored `drawings/` folder via a new `/api/drawings` route.
 **Proposal-2:** Write 3 minimal tools ourselves as series primitives (same technique as the session shading). Smaller and fully understood, but fewer tools.
 
+**Update 2026-12-04:** Proposal-1 chosen; the **engine** is installed and tested (see Solved FEATURE-006). Still open: the drawing **UX**. Luis has his own ideas about how the drawings should work. Wait for them before building any toolbar or style panel. Then test "each one of the drawings" he uses.
+
 ## FEATURE-002: Add/search symbols in the app (opened 2026-12-04, Luis)
 
 **Situation:** The watchlist is edited by hand in `watchlist.json`. Luis wants each person to add/search symbols in the UI later ("another day").
@@ -118,6 +120,10 @@
 ## FEATURE-005: Click to edit colors/thickness, auto-saved (opened 2026-12-04, Luis)
 **Situation:** Click candles → color; click MA line → color + thickness; save automatically.
 **→ Solution (solved 2026-12-04):** Settings panel via `hoveredSeries` click + legend labels; auto-saved (debounced) to local gitignored `settings.json` via `/api/settings`. Luis's settings: up red / down green, blue MAs. Verified edit → reload → persisted. Commit `6c2230f`.
+
+## FEATURE-006: Install the drawing plugin (opened 2026-12-04, Luis)
+**Situation:** Install the free drawing plugin correctly and test it; no drawing UI yet (Luis designs it later).
+**→ Solution (solved 2026-12-04):** `lightweight-charts-drawing` 0.11.2 (MIT, 0 runtime deps) vendored + license + its agent guide in `docs/vendor/`. `DrawingManager` on the candles; `/api/drawings?id=` GET/POST → gitignored `drawings/<id>.json` (UTC times, per symbol, shared by all timeframes); debounced save + `sendBeacon` on page close. Browser-tested: add by code, mouse placement (rectangle), select by click without opening the style panel, candle click still opens it, Delete, reload persistence, symbol switch isolation, timeframe switch keeps drawings, save on immediate reload, 0 console errors. Test drawings removed.
 
 ## DOCS-001: Project memory for future sessions (opened 2026-12-04, Luis)
 **Situation:** Need ARCHITECTURE, todo list, learnings and AGENTS.md so any session understands the project.

@@ -10,3 +10,4 @@
 | 2026-12-04 | data sources | `pool.py` | Important + risky | Wrong prices/changes → wrong buy/sell decisions; unofficial endpoints can break silently |
 | 2026-12-04 | data sources | — | **Proposed → declined (owner)** | Owner: "not now"; re-propose on a NEW trigger (e.g. next data task: L&S WTI, data/ cache) |
 | 2026-12-04 | chart UI | `static/index.html` | Rule-heavy | Lightweight Charts specifics: series primitives for shading, `hoveredSeries` click detection, TZ shift |
+| 2026-12-04 | drawings | `static/index.html`, `docs/vendor/lightweight-charts-drawing/` | Rule-heavy | Plugin rules: point models per tool, style replaces defaults, change-event guard, UTC shift, `lwcd:` click routing. Watch when the UX work starts |

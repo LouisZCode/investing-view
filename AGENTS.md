@@ -4,13 +4,14 @@ Rules for any agent working in this repo. Read these first, in this order:
 1. `ARCHITECTURE.md`: how the system is built and connected
 2. `todo_list.md`: open situations (dated) + Solved log = project progress
 3. `LEARNINGS.md`: traps and quirks already discovered (read before touching data sources)
+4. For drawing work: `docs/vendor/lightweight-charts-drawing/SKILL.md` (the plugin's own guide, matches the vendored version)
 
 ## Current goal (2026-12-04)
-A minimal, personal TradingView replacement with **no account limits**. Next milestone: **drawing tools** (FEATURE-001 in `todo_list.md`).
+A minimal, personal TradingView replacement with **no account limits**. Next milestone: **drawing tools UX** (FEATURE-001 in `todo_list.md`). The engine is installed; Luis designs how drawing should work. Don't build a toolbar before he describes it.
 
 ## Project laws
 1. **No dependencies.** Backend = Python stdlib only. Frontend = one `static/index.html` + vendored Lightweight Charts. No npm, no build step, no CDN at runtime.
-2. **Personal files never reach git.** `watchlist.json`, `settings.json`, `data/` are gitignored. The repo ships only `watchlist.example.json` + defaults in code. Before every push: `git check-ignore watchlist.json settings.json`.
+2. **Personal files never reach git.** `watchlist.json`, `settings.json`, `drawings/`, `data/` are gitignored. The repo ships only `watchlist.example.json` + defaults in code. Before every push: `git check-ignore watchlist.json settings.json drawings/x.json`. Tests that create drawings must remove them afterwards (Luis's real `drawings/` lives in the same folder).
 3. **The repo is public.** No personal watchlist (the list itself), keys, or account data in tracked files. Single well-known tickers as test examples in docs are fine.
 4. **Personal use only.** Data comes from unofficial endpoints (Yahoo, Tradegate). Keep request rates gentle (quotes cached 10 s server-side). Never add a paid/licensed library that forbids personal use (TradingView Advanced Charts is NOT allowed).
 5. **TradingView semantics for the watchlist.** Chg% = regular-session day change; Ext = extended-hours move only, empty during regular hours. Don't "fix" this into a total change.
@@ -38,6 +39,7 @@ A minimal, personal TradingView replacement with **no account limits**. Next mil
 | 2026-12-04 | MAs: SMA 50/200 + EMA 20/50, toggle buttons | Short + long term per type |
 | 2026-12-04 | Look saved in local `settings.json` (not browser storage) | Survives browser changes; per-person like the watchlist |
 | 2026-12-04 | Manager + Context Masters installed with **zero** CMs | Project young (3 files, 1 session); CMs are earned, not planned |
+| 2026-12-04 | Drawing engine = `lightweight-charts-drawing` 0.11.2 (MIT), vendored; drawings per symbol in local `drawings/<id>.json`, shared across timeframes, UTC times | Free, 86 TV-style tools, no deps; same "local file" model as watchlist/settings |
 
 ## Manager & Context Masters organization (installed 2026-12-04)
 

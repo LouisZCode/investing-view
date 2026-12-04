@@ -15,6 +15,8 @@ Moving averages: **SMA 50 / SMA 200** (on by default) and **EMA 20 / EMA 50** (o
 
 **Customize the look:** click a candle or a moving-average line (or its name in the legend) to open a small panel: candles = up/down color, lines = color + thickness. Every change applies instantly and auto-saves to `settings.json` (local, gitignored), so it survives restarts. Delete `settings.json` to go back to the defaults.
 
+**Drawings:** the drawing engine ([lightweight-charts-drawing](https://github.com/deepentropy/lightweight-charts-drawing), MIT, 86 TradingView-style tools) is installed; a toolbar is coming. Until then a tool can be armed from the browser console, e.g. `iv.drawings.setTool("trend-line")`, then click twice on the chart. Drawings are saved per symbol and shared by all timeframes.
+
 No dependencies (Python stdlib + vendored TradingView Lightweight Charts v5.3.0, Apache 2.0).
 
 ## Your watchlist (`watchlist.json`)
@@ -39,6 +41,7 @@ One entry per symbol, shown in this order:
 | `watchlist.example.json` | Starter watchlist (copied to `watchlist.json` on first run) |
 | `watchlist.json` | **Your** watchlist (local only, gitignored) |
 | `settings.json` | **Your** chart look: candle colors, MA colors/thickness/on-off (local only, gitignored, auto-saved) |
+| `drawings/` | **Your** drawings, one file per symbol (local only, gitignored, auto-saved) |
 | `pool.py` | Fetchers (Yahoo candles/quotes, Tradegate live). `python3 pool.py` = fill `data/` + print table. |
 | `server.py` | Local proxy + static server (browsers can't call Yahoo/Tradegate directly). |
 | `static/index.html` | Chart + watchlist UI. |

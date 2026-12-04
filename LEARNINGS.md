@@ -40,10 +40,19 @@
 - Two clicks <~300 ms apart become a double-click; the second one is not reported as a click (watch this in automated tests).
 - Timestamps are shown as UTC → add the browser's offset (`TZ_SHIFT`) to show local time. Whole-hour shifts keep the :00/:30 grid intact.
 
+### 2026-12-04 — lightweight-charts-drawing 0.11.2
+- npm tarball `dist/*.umd.cjs` works as a plain `<script>` (global `LightweightChartsDrawing`); it imports only *types* from lightweight-charts, so no second copy of the chart lib. Drop its `//# sourceMappingURL` line when vendoring without the map (avoids a devtools 404).
+- Its primitive's `hitTest` returns `externalId: "lwcd:<drawingId>:<cursor>"` → shows up as `param.hoveredObjectId` in `subscribeClick`/crosshair events. That's how to tell a drawing click from a candle click (`hoveredSeries` is still the candle series).
+- `add`, `update`, `remove`, `clear`, `importJSON` all fire `change` (with the full list). Guard it during `importJSON`/`clear` so a load doesn't re-save.
+- `importJSON` replaces everything; accepts a string or an array. `style` replaces defaults (no merge): always `{ ...defaultStyleFor(kind), ... }`.
+- Point times must use the same time base as the series → we store UTC and shift by `TZ_SHIFT` on load/save.
+
 ## Dev & ops
 
 ### 2026-12-04
 - `pkill -f "python3 server.py"` misses the server on Homebrew Python (the process shows as `Python server.py`). Use `kill $(lsof -ti :8765)`.
+- Playwright `waitForFunction(() => fetch(...).then(...))` returns at once: the returned Promise counts as truthy. Poll with `page.evaluate` instead.
+- The Brave-Pi window is shared: if Luis uses the app in it during a test, state (`iv.sym`, selected symbol) changes under the test. Re-check `state.id` before asserting.
 - Playwright (Brave-Pi over CDP) element clicks can time out with "waiting for element to be stable" when the window is in the background. Use `page.mouse.click(x, y)` or `page.evaluate` instead.
 
 ## GitHub
