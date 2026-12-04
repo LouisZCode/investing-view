@@ -17,6 +17,8 @@ Moving averages: **SMA 50 / SMA 200** (on by default) and **EMA 20 / EMA 50** (o
 
 **P/E column:** right of the price axis, for US stocks: P/E = price ÷ earnings per share of the last 4 quarters (SEC filings). Labels at 5x, 10x, 15x…, a badge for the current price and one that follows the cursor. Hover the "P/E" header for the EPS and quarter used. ETFs/FX/crypto show "n/a", loss-making companies "loss".
 
+**Earnings:** an orange **E** under each earnings release (hover it: reported EPS vs forecast, surprise %). The next date sits after the company name ("E Jan 27 '27 (est.)") and as a dashed E in the future area. While the server runs, a background job refreshes earnings dates hourly when due and re-checks the P/E after each earnings release. The P/E header shows the quarter it is based on ("Jul '26"); ⏳ = the company reported, but the official SEC filing is not in yet.
+
 **Drawings:** the drawing engine ([lightweight-charts-drawing](https://github.com/deepentropy/lightweight-charts-drawing), MIT, 86 TradingView-style tools) is installed; a toolbar is coming. Until then a tool can be armed from the browser console, e.g. `iv.drawings.setTool("trend-line")`, then click twice on the chart. Drawings are saved per symbol and shared by all timeframes.
 
 No dependencies (Python stdlib + vendored TradingView Lightweight Charts v5.3.0, Apache 2.0).

@@ -5,6 +5,8 @@ so this proxies them and serves the page.
 """
 import json
 import os
+import threading
+import time
 import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -67,6 +69,11 @@ class Handler(SimpleHTTPRequestHandler):
                 if not sym:
                     return self._json({"error": "unknown symbol"}, 400)
                 return self._json(pool.fetch_eps(sym))
+            if url.path == "/api/earnings":
+                sym = pool.symbol_by_id(q.get("id", ""))
+                if not sym:
+                    return self._json({"error": "unknown symbol"}, 400)
+                return self._json(pool.fetch_earnings(sym))
             if url.path == "/api/quotes":
                 return self._json(pool.fetch_all_quotes())
             if url.path == "/api/candles":
@@ -103,6 +110,16 @@ class Handler(SimpleHTTPRequestHandler):
             super().log_message(fmt, *args)
 
 
+def scheduler():
+    """Earnings calendar + EPS refresh: 10 s after start, then hourly. Each pass only hits the network for
+    what is due: calendar older than 24 h, a passed earnings date (result), or a pending 10-Q (every 6 h)."""
+    time.sleep(10)
+    while True:
+        pool.refresh_all(log=lambda m: print(time.strftime("%H:%M ") + m, flush=True))
+        time.sleep(3600)
+
+
 if __name__ == "__main__":
     print(f"investingview on http://localhost:{PORT}")
+    threading.Thread(target=scheduler, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

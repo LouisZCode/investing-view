@@ -35,7 +35,8 @@ flowchart LR
     subgraph Ext["Free data sources (unofficial)"]
         Y["Yahoo Finance<br/>chart API"]
         TG["Tradegate<br/>refresh.php"]
-        SEC["SEC EDGAR<br/>companyconcept (EPS)"]
+        SEC["SEC EDGAR<br/>companyconcept (EPS)<br/>submissions (8-K dates)"]
+        NQ["Nasdaq api<br/>next date + results"]
     end
 
     UI -- "GET /api/symbols, /api/candles, /api/quotes" --> API
@@ -43,7 +44,9 @@ flowchart LR
     API --> POOL
     POOL -- "candles + quotes + pre/post" --> Y
     POOL -- "real-time last price (ISIN)" --> TG
-    POOL -- "diluted EPS, quarterly" --> SEC
+    POOL -- "diluted EPS, quarterly; earnings dates" --> SEC
+    POOL -- "next earnings date, last 4 results" --> NQ
+    SCHED["scheduler thread<br/>(hourly, in server.py)"] --> POOL
     POOL --> WL
     POOL -- "writes (not read yet)" --> DATA
     API --> ST
@@ -81,7 +84,8 @@ flowchart LR
 | GET | `/api/candles?id=<id>&tf=<1m\|1h\|1W\|1M>` | `{id, tf, source, ticker, tz, fetched, bars[]}` | always a fresh Yahoo fetch; also written to `data/` |
 | GET | `/api/quotes` | array of quotes, one per watchlist symbol | 8 parallel fetches, **cached 10 s** server-side |
 | GET | `/api/settings` | `settings.json` content or `{}` | |
-| GET | `/api/fundamentals?id=<id>` | `{eps, quarters[{end, eps}], entity, concept, source}` or `{eps: null, reason}` | trailing-12-month diluted EPS from SEC EDGAR, cached 12 h in memory |
+| GET | `/api/fundamentals?id=<id>` | `{eps, quarters[{end, eps}], entity, concept, source, pending}` or `{eps: null, reason}` | trailing-12-month diluted EPS from SEC EDGAR, cached 12 h in memory (6 h while `pending`) |
+| GET | `/api/earnings?id=<id>` | `{past[{date, eps?, forecast?, surprise?, quarter?}], next{date, estimated, when, forecast, quarter} \| null, fetched}` | from `data/earnings.json`, refetched when due |
 | POST | `/api/settings` | `{ok:true}` | body = full settings object; must be a JSON object |
 | GET | `/api/drawings?id=<id>` | array of drawings or `[]` | id must be in the watchlist (blocks `../` paths) |
 | POST | `/api/drawings?id=<id>` | `{ok:true}` | body = full array for that symbol (atomic write) |
@@ -158,6 +162,13 @@ Point times are stored in **UTC**; the frontend adds/subtracts `TZ_SHIFT` on loa
 5. TTM EPS = sum of the last 4 quarters (must span ≤ 300 days). Negative = loss-making.
 6. SEC requires a User-Agent with a real email: taken at runtime from the local `git config user.email` (never in the repo), or `IV_SEC_UA`.
 
+### Earnings calendar + schedule (`fetch_earnings`, `refresh_all`, `server.scheduler`)
+- `past`: SEC `submissions` → every 8-K with item **2.02** (earnings release) = date. Nasdaq `earnings-surprise` adds EPS / consensus / surprise % to the last 4 (matched to the SEC date ±3 days). Nasdaq EPS is **adjusted**; the P/E stays on SEC GAAP.
+- `next`: Nasdaq `analyst/<sym>/earnings-date` text → date, `estimated` (Zacks algorithm, not confirmed), `when` (before open / after close), consensus forecast. `null` when Nasdaq has no date yet.
+- Saved in `data/earnings.json` (cache, gitignored). Stale when older than 24 h, or hourly once `next.date` has passed (to pick up the result and the following date).
+- `fetch_eps` adds `pending` = the latest earnings date when it is > 70 days after the latest SEC quarter end (company reported, 10-Q not filed yet) → EPS re-checked every 6 h instead of 12 h.
+- `server.scheduler()`: daemon thread, first pass 10 s after start, then hourly: `refresh_all` = `fetch_earnings` + `fetch_eps` for every watchlist symbol (0.3 s apart). Cached calls cost nothing; the network is hit only when due. Logs `[schedule]` lines for pending 10-Qs. Runs only while the server runs (OPS-001).
+
 ### `fetch_quote(sym)` (per symbol, every ≤10 s via `fetch_all_quotes`)
 1. Yahoo `1m`, `range=1d`, `includePrePost=true`.
 2. `reg = regularMarketPrice`, `chg = reg / chartPreviousClose − 1`.
@@ -191,6 +202,9 @@ loops:    every 10 s  pollQuotes → renderWatchlist + applyLive
 | `chart.subscribeClick` | armed drawing tool or `hoveredObjectId` starting with `lwcd:` → it's a drawing click, close the panel; else `param.hoveredSeries` → candles or MA → `openPanel`; empty space → close |
 | `drawings` (`DrawingManager`) | the drawing engine on the candle series (`bars` getter, magnet off). Mouse/keys built in: click to place an armed tool, drag anchors, Delete removes, Escape cancels. **No toolbar yet**; arm a tool from the console: `iv.drawings.setTool("trend-line")` |
 | `loadEPS(id)` / `renderPE()` | P/E column: labels at round multiples (5x, 10x, 15x… or 1x steps when zoomed in) placed with `candles.priceToCoordinate(pe × eps)`; badge for the current price (candle color) and the crosshair (grey); "loss" / "n/a" + tooltip reason otherwise. Read-only: changes nothing on the chart. Repaints on rAF while visible + every 500 ms (rAF pauses in background tabs), only when the scale/price/crosshair changed |
+| P/E header note | `Jul '26` = month of the last SEC quarter used; `⏳` + tooltip when `pending` |
+| `loadEarnings(id)` / `setEarningsMarkers()` | "E" series markers (`createSeriesMarkers`) under the bar of each `past` date: intraday = first bar of that day, 1W/1M = the bar containing it. `eByTime` maps bar time → releases; `renderLegend` appends `E <date> · EPS a vs f est. (+s%)` when the crosshair is on that bar |
+| `renderNextHeader()` / `renderNextE()` | next date as text after the company name ("E Jan 27 '27 (est.)") + a dashed "E" in the future area, x placed by average bar spacing (hidden when off-screen) |
 | `loadDrawings(id)` | on symbol change: clear, GET `/api/drawings`, shift to local time, `importJSON` |
 | `drawings.on("change")` | debounced 400 ms POST per symbol; `pagehide` sends pending saves via `sendBeacon` |
 
@@ -243,3 +257,4 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 | 2026-12-04 | Project memory | `194f831` | `AGENTS.md`, `ARCHITECTURE.md`, `todo_list.md`, regrouped `LEARNINGS.md`, `cm-candidates.md`; Manager + Context Masters with zero CMs |
 | 2026-12-04 | Drawing engine | `8524008` | vendored `lightweight-charts-drawing` 0.11.2 (MIT); `DrawingManager` on the candles; `/api/drawings` + gitignored `drawings/<id>.json` (UTC times); click routing between drawings and the style panel; no toolbar yet |
 | 2026-12-04 | P/E column (v1, trial) | `e3f5f72` | `pool.fetch_eps` (SEC EDGAR) → `/api/fundamentals`; `#pe` column beside the price axis showing price ÷ TTM EPS; chart moved into `#cv` |
+| 2026-12-04 | Earnings markers + schedule | (this commit) | `fetch_earnings` (SEC 8-K 2.02 + Nasdaq) → `data/earnings.json` + `/api/earnings`; hourly `scheduler` thread in `server.py`; `pending` 10-Q detection; "E" markers, legend result, next date; P/E quarter note |

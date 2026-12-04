@@ -6,7 +6,8 @@ watchlist.example.json.
 Sources (all free, no API key, personal use only, unofficial endpoints):
 - Yahoo Finance chart API  -> candles for all symbols, quotes, pre/post-market
 - Tradegate refresh.php    -> real-time last price for German UCITS ETFs
-- SEC EDGAR (official, free) -> diluted EPS of US-listed companies (P/E column)
+- SEC EDGAR (official, free) -> diluted EPS of US-listed companies (P/E column), past earnings dates
+- Nasdaq api (unofficial)    -> next earnings date, last 4 results (EPS vs forecast)
 
 Run directly to fill ./data with daily candles for all symbols:
     python3 pool.py
@@ -14,12 +15,14 @@ Run directly to fill ./data with daily candles for all symbols:
 import datetime
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import threading
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -279,36 +282,165 @@ def _quarterly_eps(facts):
     return q
 
 
+def _us_company(sym):
+    """(cik, None) for a US-listed company, else (None, reason)."""
+    ticker = sym.get("yahoo", "")
+    if any(c in ticker for c in ".^=-"):
+        return None, "not a US stock (ETF, index, FX, crypto or foreign listing)"
+    cik = _cik(ticker)
+    return (cik, None) if cik else (None, "not found at the SEC (ETF or non-US company)")
+
+
+def _eps_pending(res):
+    """The company already reported a newer quarter (earnings calendar) than the SEC data holds:
+    latest earnings date is > 70 days after the latest SEC quarter end -> 10-Q not filed yet."""
+    q = res.get("quarters") or []
+    past = (_load_earnings().get(res["id"]) or {}).get("past") or []
+    if not q or not past:
+        return None
+    last = past[-1]["date"]
+    return last if _days(q[-1]["end"], last) > 70 else None
+
+
 def fetch_eps(sym, max_age=EPS_MAX_AGE):
     """Trailing-12-month diluted EPS = sum of the last 4 reported quarters.
-    Returns {eps, quarters, entity, concept, source} or {eps: None, reason}."""
+    Returns {eps, quarters, entity, concept, source, pending} or {eps: None, reason}.
+    pending = date of an earnings release whose 10-Q is not at the SEC yet (re-checked every 6 h)."""
     hit = _eps_cache.get(sym["id"])
-    if hit and time.time() - hit[0] < max_age:
-        return hit[1]
-    ticker = sym.get("yahoo", "")
+    if hit and time.time() - hit[0] < (6 * 3600 if _eps_pending(hit[1]) else max_age):
+        return {**hit[1], "pending": _eps_pending(hit[1])}
     res = {"id": sym["id"], "eps": None, "source": "SEC EDGAR"}
-    if any(c in ticker for c in ".^=-"):
-        res["reason"] = "no P/E: not a US stock (ETF, index, FX, crypto or foreign listing)"
+    cik, reason = _us_company(sym)
+    if not cik:
+        res["reason"] = "no P/E: " + reason
     else:
-        cik = _cik(ticker)
-        if not cik:
-            res["reason"] = "no P/E: not found at the SEC (ETF or non-US company)"
+        for concept in ("EarningsPerShareDiluted", "EarningsPerShareBasic"):
+            try:
+                d = _sec_json(f"https://data.sec.gov/api/xbrl/companyconcept/CIK{cik:010d}/us-gaap/{concept}.json")
+            except urllib.error.HTTPError:
+                continue
+            q = _quarterly_eps(d.get("units", {}).get("USD/shares", []))
+            ends = sorted(q)[-4:]
+            if len(ends) == 4 and _days(ends[0], ends[-1]) <= 300:   # 4 consecutive quarters
+                res.update(eps=round(sum(q[e] for e in ends), 4), entity=d.get("entityName"), concept=concept,
+                           quarters=[{"end": e, "eps": q[e]} for e in ends])
+                break
         else:
-            for concept in ("EarningsPerShareDiluted", "EarningsPerShareBasic"):
-                try:
-                    d = _sec_json(f"https://data.sec.gov/api/xbrl/companyconcept/CIK{cik:010d}/us-gaap/{concept}.json")
-                except urllib.error.HTTPError:
-                    continue
-                q = _quarterly_eps(d.get("units", {}).get("USD/shares", []))
-                ends = sorted(q)[-4:]
-                if len(ends) == 4 and _days(ends[0], ends[-1]) <= 300:   # 4 consecutive quarters
-                    res.update(eps=round(sum(q[e] for e in ends), 4), entity=d.get("entityName"), concept=concept,
-                               quarters=[{"end": e, "eps": q[e]} for e in ends])
-                    break
-            else:
-                res["reason"] = "no P/E: no company earnings at the SEC (fund/ETF, or a foreign filer)"
+            res["reason"] = "no P/E: no company earnings at the SEC (fund/ETF, or a foreign filer)"
     _eps_cache[sym["id"]] = (time.time(), res)
+    return {**res, "pending": _eps_pending(res)}
+
+
+# ---------- earnings calendar (FEATURE-010): saved in data/earnings.json, refreshed by the server scheduler
+#   past: SEC 8-K item 2.02 filing dates (official earnings releases) + Nasdaq results for the last 4 quarters
+#   next: Nasdaq (Zacks) next date, "estimated" when the company has not confirmed it yet
+NASDAQ_HDR = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+              "Chrome/120 Safari/537.36", "Accept": "application/json"}
+EARNINGS = os.path.join(DATA, "earnings.json")
+EARNINGS_MAX_AGE = 24 * 3600
+_earn_lock = threading.Lock()
+
+
+def _nasdaq(path):
+    req = urllib.request.Request("https://api.nasdaq.com/api/" + path, headers=NASDAQ_HDR)
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.load(r).get("data") or {}
+
+
+def _mdy(s):
+    m, d, y = s.split("/")
+    return f"{int(y):04d}-{int(m):02d}-{int(d):02d}"
+
+
+def _f(s):
+    """'2.47' / '($5.42)' / '' -> float or None."""
+    s = str(s or "").replace("$", "").replace(",", "").strip()
+    neg = s.startswith("(") and s.endswith(")")
+    try:
+        v = float(s.strip("()"))
+    except ValueError:
+        return None
+    return -v if neg else v
+
+
+def _load_earnings():
+    try:
+        with open(EARNINGS) as f:
+            return json.load(f)
+    except (FileNotFoundError, ValueError):
+        return {}
+
+
+def _earnings_stale(hit):
+    if not hit:
+        return True
+    age = time.time() - hit["fetched"]
+    nxt = (hit.get("next") or {}).get("date")
+    today = datetime.date.today().isoformat()
+    # the next date has passed -> fetch the result (hourly at most) until Nasdaq moves to the following date
+    return age > EARNINGS_MAX_AGE or (nxt is not None and nxt < today and age > 3600)
+
+
+def fetch_earnings(sym, force=False):
+    hit = _load_earnings().get(sym["id"])
+    if not force and not _earnings_stale(hit):
+        return hit
+    res = {"id": sym["id"], "fetched": time.time(), "past": [], "next": None}
+    cik, reason = _us_company(sym)
+    if not cik:
+        res["reason"] = reason
+    else:
+        ticker = sym["yahoo"]
+        rec = _sec_json(f"https://data.sec.gov/submissions/CIK{cik:010d}.json")["filings"]["recent"]
+        past = {rec["filingDate"][i]: {"date": rec["filingDate"][i]}
+                for i, form in enumerate(rec["form"]) if form == "8-K" and "2.02" in (rec["items"][i] or "")}
+        try:
+            rows = (_nasdaq(f"company/{ticker}/earnings-surprise").get("earningsSurpriseTable") or {}).get("rows") or []
+        except Exception:
+            rows = []
+        for r in rows:
+            d = _mdy(r["dateReported"])
+            key = next((x for x in past if abs(_days(x, d)) <= 3), d)     # same release, SEC date may differ by a day
+            past.setdefault(key, {"date": key}).update(
+                eps=_f(r.get("eps")), forecast=_f(r.get("consensusForecast")),
+                surprise=_f(r.get("percentageSurprise")), quarter=r.get("fiscalQtrEnd"))
+        res["past"] = sorted(past.values(), key=lambda x: x["date"])
+        try:
+            txt = _nasdaq(f"analyst/{ticker}/earnings-date").get("reportText") or ""
+        except Exception:
+            txt = ""
+        m = re.search(r"(\d{1,2}/\d{1,2}/\d{4})", txt)
+        if m:
+            fc = re.search(r"consensus EPS forecast for the quarter is \$?(\(?\d+(?:\.\d+)?\)?)", txt)
+            qt = re.search(r"fiscal Quarter ending (\w+ \d{4})", txt)
+            res["next"] = {"date": _mdy(m.group(1)),
+                           "estimated": "estimated" in txt[:m.start()],
+                           "when": "after close" if "after market close" in txt else
+                                   "before open" if "before market open" in txt or "pre-market" in txt else None,
+                           "forecast": _f(fc.group(1)) if fc else None,
+                           "quarter": qt.group(1) if qt else None}
+    with _earn_lock:                                      # read-modify-write of the shared file
+        allc = _load_earnings()
+        allc[sym["id"]] = res
+        os.makedirs(DATA, exist_ok=True)
+        with open(EARNINGS + ".tmp", "w") as f:
+            json.dump(allc, f, indent=1)
+        os.replace(EARNINGS + ".tmp", EARNINGS)
     return res
+
+
+def refresh_all(log=print):
+    """One scheduler pass: earnings calendar + EPS for every watchlist symbol. Cached calls cost nothing,
+    so this can run often; the network is only hit when something is due."""
+    for s in load_symbols():
+        try:
+            e = fetch_earnings(s)
+            p = fetch_eps(s)
+            if p.get("pending"):
+                log(f"[schedule] {s['id']}: reported {p['pending']}, SEC 10-Q not filed yet (P/E still on {p['quarters'][-1]['end']})")
+        except Exception as ex:
+            log(f"[schedule] {s['id']}: {ex}")
+        time.sleep(0.3)                                   # gentle on SEC (max 10 req/s) and Nasdaq
 
 
 if __name__ == "__main__":

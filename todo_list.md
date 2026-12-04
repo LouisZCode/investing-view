@@ -35,15 +35,6 @@
 **Proposal-1:** Local gitignored `trades.json` (one list, all symbols: date, symbol, side, qty, price, fees, portfolio value at that time). The chart shows buy/sell arrows (Lightweight Charts series markers) with a tooltip; a small panel shows position, average cost and PnL.
 **Proposal-2:** Same, but imported from the broker's CSV export instead of entered by hand / by the LLM.
 
-## FEATURE-010: Earnings "E" markers + schedule for earnings data (opened 2026-12-04, Luis)
-
-**Situation:** Luis wants (1) a small **"E"** on the chart for each earnings date, past ones with the result, the next one before it happens; (2) the earnings dates saved, so the app knows when to fetch new numbers and refresh the P/E. Today the P/E refreshes only by a 12 h in-memory cache (on first view after restart/expiry) and depends on the SEC 10-Q, which can lag the earnings call: NVDA reported 2026-11-17 (8-K) but its 10-Q is not filed yet, so the P/E still uses the July quarter.
-Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings-release dates (NVDA: 26). Nasdaq `api/analyst/<sym>/earnings-date` = next date when announced (AVGO Dec 9 after close, MSFT Jan 27 estimated, CAKE none yet). Nasdaq `api/company/<sym>/earnings-surprise` = reported EPS **same day** + consensus + surprise % (NVDA Oct-2026 qtr: 2.68 vs 2.47, +8.5%); note this is **adjusted** EPS, the SEC number is GAAP.
-
-**Proposal-1:** Nasdaq dates/results for the "E" markers (hover: EPS vs forecast, surprise %), next date in the header; P/E stays SEC GAAP. In-server scheduler saves `data/earnings.json`, refreshes daily, and re-fetches SEC EPS daily after each earnings date until the new quarter appears.
-**Proposal-2:** Proposal-1 + P/E switch: GAAP (SEC, official, lags) vs adjusted (Nasdaq, same day as the call).
-**Proposal-3:** SEC only: past "E" markers from 8-K dates, no upcoming date, no forecast.
-
 ## FEATURE-002: Add/search symbols in the app (opened 2026-12-04, Luis)
 
 **Situation:** The watchlist is edited by hand in `watchlist.json`. Luis wants each person to add/search symbols in the UI later ("another day").
@@ -103,6 +94,8 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 **Situation:** After a reboot the app is down until `python3 server.py` is run.
 
 **Proposal-1:** macOS LaunchAgent that starts it at login.
+
+**Update 2026-12-04:** More important now: the earnings/EPS scheduler (FEATURE-010) only runs while the server runs.
 
 ## TEST-001: Post-market tag not verified live (opened 2026-12-04, Agent)
 
@@ -168,6 +161,17 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 
 **Update 2026-12-04 (Luis):** Chosen: a **column beside the price axis**, based on **current** data only (no history). Built as v1 trial: `#pe` column, P/E = price ÷ trailing-12-month diluted EPS (SEC, last 4 quarters), labels at 5x/10x/15x…, badges for the current price and the crosshair; "loss" / "n/a" otherwise. Tested: NVDA 17.4x (137.46 ÷ 7.91), MSFT 23.7x (454.03 ÷ 19.16), RDW "loss", SPY "n/a", 0 console errors. **Waiting for Luis's verdict:** keep, adjust, or try another way. Known limit: EPS updates only when the 10-Q is filed (NVDA's latest available quarter ends 2026-07-26).
 **→ Solution (solved 2026-12-04):** v1 column kept (Luis: "that's perfect"). Commits `e3f5f72`, `be47971`.
+
+## FEATURE-010: Earnings "E" markers + schedule for earnings data (opened 2026-12-04, Luis)
+
+**Situation:** Luis wants (1) a small **"E"** on the chart for each earnings date, past ones with the result, the next one before it happens; (2) the earnings dates saved, so the app knows when to fetch new numbers and refresh the P/E. Today the P/E refreshes only by a 12 h in-memory cache (on first view after restart/expiry) and depends on the SEC 10-Q, which can lag the earnings call: NVDA reported 2026-11-17 (8-K) but its 10-Q is not filed yet, so the P/E still uses the July quarter.
+Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings-release dates (NVDA: 26). Nasdaq `api/analyst/<sym>/earnings-date` = next date when announced (AVGO Dec 9 after close, MSFT Jan 27 estimated, CAKE none yet). Nasdaq `api/company/<sym>/earnings-surprise` = reported EPS **same day** + consensus + surprise % (NVDA Oct-2026 qtr: 2.68 vs 2.47, +8.5%); note this is **adjusted** EPS, the SEC number is GAAP.
+
+**Proposal-1:** Nasdaq dates/results for the "E" markers (hover: EPS vs forecast, surprise %), next date in the header; P/E stays SEC GAAP. In-server scheduler saves `data/earnings.json`, refreshes daily, and re-fetches SEC EPS daily after each earnings date until the new quarter appears.
+**Proposal-2:** Proposal-1 + P/E switch: GAAP (SEC, official, lags) vs adjusted (Nasdaq, same day as the call).
+**Proposal-3:** SEC only: past "E" markers from 8-K dates, no upcoming date, no forecast.
+**Update 2026-12-04 (Luis):** P1 chosen, plus a note in the P/E column of the quarter it is based on ("Jul '26").
+**→ Solution (solved 2026-12-04):** `fetch_earnings` (SEC 8-K item 2.02 dates + Nasdaq results/next date) saved in `data/earnings.json`; hourly scheduler thread in `server.py` refreshes what is due (24 h calendar, hourly after a passed date, EPS every 6 h while a 10-Q is pending). Chart: orange "E" under each earnings bar, hover → "E Nov 17 '26 · EPS 2.68 vs 2.47 est. (+8.5%)", next date in the header + dashed "E" in the future area, P/E header "Jul '26 ⏳" for NVDA (reported Nov 17, 10-Q not filed). Tested NVDA/MSFT on 1h/1W/1M, SPY (none), 0 console errors. Autostart (OPS-001) not done: the schedule runs while the server runs.
 
 ## DOCS-001: Project memory for future sessions (opened 2026-12-04, Luis)
 **Situation:** Need ARCHITECTURE, todo list, learnings and AGENTS.md so any session understands the project.

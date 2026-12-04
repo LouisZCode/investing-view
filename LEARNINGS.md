@@ -61,6 +61,9 @@
 
 ### 2026-12-04
 - `pkill -f "python3 server.py"` misses the server on Homebrew Python (the process shows as `Python server.py`). Use `kill $(lsof -ti :8765)`.
+- Lightweight Charts `timeScale().logicalToCoordinate(L)` returns **0 for a fractional logical index**; whole indexes (also beyond the last bar) work → interpolate between `floor(L)` and `floor(L)+1`.
+- `typeof x` does NOT protect against a `let` in its temporal dead zone (still a ReferenceError). Functions defined early may use later `let`s only if they are first called after the declaration ran.
+- Nasdaq `reportText` sentences end with a period right after numbers ("is $4.86.") → a `[\d.]+` regex grabs "4.86." and float() fails. Use `\d+(?:\.\d+)?`.
 - `requestAnimationFrame` loops **stop in background tabs** (`document.visibilityState === "hidden"`), which includes the Playwright Brave window when it isn't in front. Anything painted only from rAF goes stale there → add a `setInterval` fallback.
 - Playwright `waitForFunction(() => fetch(...).then(...))` returns at once: the returned Promise counts as truthy. Poll with `page.evaluate` instead.
 - The Brave-Pi window is shared: if Luis uses the app in it during a test, state (`iv.sym`, selected symbol) changes under the test. Re-check `state.id` before asserting.
