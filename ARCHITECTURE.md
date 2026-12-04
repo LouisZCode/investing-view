@@ -242,4 +242,4 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 | 2026-12-04 | Settings | `6c2230f` | `/api/settings` GET/POST + local `settings.json`; click-to-edit panel via `hoveredSeries`; `DEFAULTS` + `mergeSettings` pattern |
 | 2026-12-04 | Project memory | `194f831` | `AGENTS.md`, `ARCHITECTURE.md`, `todo_list.md`, regrouped `LEARNINGS.md`, `cm-candidates.md`; Manager + Context Masters with zero CMs |
 | 2026-12-04 | Drawing engine | `8524008` | vendored `lightweight-charts-drawing` 0.11.2 (MIT); `DrawingManager` on the candles; `/api/drawings` + gitignored `drawings/<id>.json` (UTC times); click routing between drawings and the style panel; no toolbar yet |
-| 2026-12-04 | P/E column (v1, trial) | (this commit) | `pool.fetch_eps` (SEC EDGAR) → `/api/fundamentals`; `#pe` column beside the price axis showing price ÷ TTM EPS; chart moved into `#cv` |
+| 2026-12-04 | P/E column (v1, trial) | `e3f5f72` | `pool.fetch_eps` (SEC EDGAR) → `/api/fundamentals`; `#pe` column beside the price axis showing price ÷ TTM EPS; chart moved into `#cv` |
