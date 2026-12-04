@@ -7,13 +7,16 @@ Rules for any agent working in this repo. Read these first, in this order:
 4. For drawing work: `docs/vendor/lightweight-charts-drawing/SKILL.md` (the plugin's own guide, matches the vendored version)
 
 ## Current goal (2026-12-04)
-A minimal, personal TradingView replacement with **no account limits**. Next milestone: **drawing tools UX** (FEATURE-001 in `todo_list.md`). The engine is installed; Luis designs how drawing should work. Don't build a toolbar before he describes it.
+A minimal, personal TradingView replacement with **no account limits** that doubles as the **canvas for Luis's finance LLM**.
+Done so far: watchlist, candles, extended hours, MAs, style panel, drawing engine (no toolbar), P/E column, earnings diamonds + hourly schedule.
+Next candidates (Luis picks): FEATURE-007 LLM-drawn buy zones (waits for his formulas) · INTEG-001 access from other folders · FEATURE-008 trade markers + PnL · OPS-001 autostart (the scheduler only runs while the server runs).
+The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs any manual UX himself.
 
 ## Project laws
 1. **No dependencies.** Backend = Python stdlib only. Frontend = one `static/index.html` + vendored Lightweight Charts. No npm, no build step, no CDN at runtime.
 2. **Personal files never reach git.** `watchlist.json`, `settings.json`, `drawings/`, `data/` are gitignored. The repo ships only `watchlist.example.json` + defaults in code. Before every push: `git check-ignore watchlist.json settings.json drawings/x.json`. Tests that create drawings must remove them afterwards (Luis's real `drawings/` lives in the same folder).
 3. **The repo is public.** No personal watchlist (the list itself), keys, or account data in tracked files. Single well-known tickers as test examples in docs are fine.
-4. **Personal use only.** Data comes from unofficial endpoints (Yahoo, Tradegate). Keep request rates gentle (quotes cached 10 s server-side). Never add a paid/licensed library that forbids personal use (TradingView Advanced Charts is NOT allowed).
+4. **Personal use only.** Data comes from unofficial endpoints (Yahoo, Tradegate, Nasdaq) plus the official SEC EDGAR API (needs a real contact email in the User-Agent, read at runtime from local `git config user.email`, never committed). Keep request rates gentle (quotes cached 10 s server-side). Never add a paid/licensed library that forbids personal use (TradingView Advanced Charts is NOT allowed).
 5. **TradingView semantics for the watchlist.** Chg% = regular-session day change; Ext = extended-hours move only, empty during regular hours. Don't "fix" this into a total change.
 6. **Settings are data, not code.** User-visible look (colors, thickness, on/off) goes into `DEFAULTS` + `settings.json` via the panel, never hard-coded per user.
 7. **Test in the browser before claiming done.** Restart the server (`kill $(lsof -ti :8765)`, then `python3 server.py`), load the page, check the console for errors, verify the feature. Numbers in reports must come from the running app or files, not memory.
