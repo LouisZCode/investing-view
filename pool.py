@@ -6,14 +6,18 @@ watchlist.example.json.
 Sources (all free, no API key, personal use only, unofficial endpoints):
 - Yahoo Finance chart API  -> candles for all symbols, quotes, pre/post-market
 - Tradegate refresh.php    -> real-time last price for German UCITS ETFs
+- SEC EDGAR (official, free) -> diluted EPS of US-listed companies (P/E column)
 
 Run directly to fill ./data with daily candles for all symbols:
     python3 pool.py
 """
+import datetime
 import json
 import os
 import shutil
+import subprocess
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -216,6 +220,95 @@ def fetch_all_quotes(max_age=10):
         data = list(ex.map(safe, syms))
     _quote_cache.update(t=time.time(), data=data)
     return data
+
+
+# ---------- fundamentals: trailing-12-month EPS from SEC EDGAR (US filers only)
+# SEC requires a User-Agent with a real contact email (it answers 403 to github noreply addresses).
+# The email comes from your LOCAL git config at runtime, so it never lands in this public repo.
+# Override: IV_SEC_UA="investingview you@example.org"
+def _sec_contact():
+    if os.environ.get("IV_SEC_UA"):
+        return os.environ["IV_SEC_UA"]
+    try:
+        email = subprocess.run(["git", "config", "user.email"], cwd=ROOT, capture_output=True, text=True, timeout=5).stdout.strip()
+    except Exception:
+        email = ""
+    return f"investingview personal-use {email}".strip()
+
+
+SEC_UA = {"User-Agent": _sec_contact()}
+_cik_map = {"t": 0, "map": {}}
+_eps_cache = {}            # id -> (fetched_at, result)
+EPS_MAX_AGE = 12 * 3600    # earnings change 4x a year
+
+
+def _sec_json(url):
+    req = urllib.request.Request(url, headers=SEC_UA)
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.load(r)
+
+
+def _cik(ticker):
+    if time.time() - _cik_map["t"] > 86400:
+        d = _sec_json("https://www.sec.gov/files/company_tickers.json")
+        _cik_map.update(t=time.time(), map={v["ticker"]: v["cik_str"] for v in d.values()})
+    return _cik_map["map"].get(ticker.upper())
+
+
+def _days(a, b):
+    return (datetime.date.fromisoformat(b) - datetime.date.fromisoformat(a)).days
+
+
+def _quarterly_eps(facts):
+    """{quarter_end: eps}. 10-Q facts give Q1-Q3 directly; Q4 = fiscal year - 9-month YTD.
+    Facts are applied oldest filing first, so restated values (e.g. after a split) win."""
+    facts = sorted((f for f in facts if "start" in f and f.get("form", "").startswith(("10-Q", "10-K"))),
+                   key=lambda f: f.get("filed", ""))
+    q, ytd9 = {}, {}
+    for f in facts:
+        d = _days(f["start"], f["end"])
+        if 80 <= d <= 100:
+            q[f["end"]] = f["val"]
+        elif 260 <= d <= 285:
+            ytd9[(f["start"], f["end"])] = f["val"]
+    for f in facts:
+        if 350 <= _days(f["start"], f["end"]) <= 380:
+            nine = [v for (s, e), v in ytd9.items() if s == f["start"] and 80 <= _days(e, f["end"]) <= 100]
+            if nine:
+                q.setdefault(f["end"], round(f["val"] - nine[-1], 4))
+    return q
+
+
+def fetch_eps(sym, max_age=EPS_MAX_AGE):
+    """Trailing-12-month diluted EPS = sum of the last 4 reported quarters.
+    Returns {eps, quarters, entity, concept, source} or {eps: None, reason}."""
+    hit = _eps_cache.get(sym["id"])
+    if hit and time.time() - hit[0] < max_age:
+        return hit[1]
+    ticker = sym.get("yahoo", "")
+    res = {"id": sym["id"], "eps": None, "source": "SEC EDGAR"}
+    if any(c in ticker for c in ".^=-"):
+        res["reason"] = "no P/E: not a US stock (ETF, index, FX, crypto or foreign listing)"
+    else:
+        cik = _cik(ticker)
+        if not cik:
+            res["reason"] = "no P/E: not found at the SEC (ETF or non-US company)"
+        else:
+            for concept in ("EarningsPerShareDiluted", "EarningsPerShareBasic"):
+                try:
+                    d = _sec_json(f"https://data.sec.gov/api/xbrl/companyconcept/CIK{cik:010d}/us-gaap/{concept}.json")
+                except urllib.error.HTTPError:
+                    continue
+                q = _quarterly_eps(d.get("units", {}).get("USD/shares", []))
+                ends = sorted(q)[-4:]
+                if len(ends) == 4 and _days(ends[0], ends[-1]) <= 300:   # 4 consecutive quarters
+                    res.update(eps=round(sum(q[e] for e in ends), 4), entity=d.get("entityName"), concept=concept,
+                               quarters=[{"end": e, "eps": q[e]} for e in ends])
+                    break
+            else:
+                res["reason"] = "no P/E: no company earnings at the SEC (fund/ETF, or a foreign filer)"
+    _eps_cache[sym["id"]] = (time.time(), res)
+    return res
 
 
 if __name__ == "__main__":

@@ -35,6 +35,7 @@ flowchart LR
     subgraph Ext["Free data sources (unofficial)"]
         Y["Yahoo Finance<br/>chart API"]
         TG["Tradegate<br/>refresh.php"]
+        SEC["SEC EDGAR<br/>companyconcept (EPS)"]
     end
 
     UI -- "GET /api/symbols, /api/candles, /api/quotes" --> API
@@ -42,6 +43,7 @@ flowchart LR
     API --> POOL
     POOL -- "candles + quotes + pre/post" --> Y
     POOL -- "real-time last price (ISIN)" --> TG
+    POOL -- "diluted EPS, quarterly" --> SEC
     POOL --> WL
     POOL -- "writes (not read yet)" --> DATA
     API --> ST
@@ -79,6 +81,7 @@ flowchart LR
 | GET | `/api/candles?id=<id>&tf=<1m\|1h\|1W\|1M>` | `{id, tf, source, ticker, tz, fetched, bars[]}` | always a fresh Yahoo fetch; also written to `data/` |
 | GET | `/api/quotes` | array of quotes, one per watchlist symbol | 8 parallel fetches, **cached 10 s** server-side |
 | GET | `/api/settings` | `settings.json` content or `{}` | |
+| GET | `/api/fundamentals?id=<id>` | `{eps, quarters[{end, eps}], entity, concept, source}` or `{eps: null, reason}` | trailing-12-month diluted EPS from SEC EDGAR, cached 12 h in memory |
 | POST | `/api/settings` | `{ok:true}` | body = full settings object; must be a JSON object |
 | GET | `/api/drawings?id=<id>` | array of drawings or `[]` | id must be in the watchlist (blocks `../` paths) |
 | POST | `/api/drawings?id=<id>` | `{ok:true}` | body = full array for that symbol (atomic write) |
@@ -147,6 +150,14 @@ Point times are stored in **UTC**; the frontend adds/subtracts `TZ_SHIFT` on loa
 4. Tag each 1m/1h bar with session `s` via `_session_classifier(meta)` using `meta.tradingPeriods`.
 5. Write `data/<id>_<tf>.json`, return.
 
+### `fetch_eps(sym)` (P/E column)
+1. Skip tickers with `.` `^` `=` `-` (Xetra, indices, futures, FX, crypto) → `reason`.
+2. Ticker → CIK via `sec.gov/files/company_tickers.json` (cached 24 h).
+3. `companyconcept/CIK…/us-gaap/EarningsPerShareDiluted` (fallback `…Basic`).
+4. `_quarterly_eps`: ~90-day facts = quarters; Q4 = fiscal-year fact − 9-month YTD fact. Facts applied oldest filing first, so restated (split-adjusted) values win.
+5. TTM EPS = sum of the last 4 quarters (must span ≤ 300 days). Negative = loss-making.
+6. SEC requires a User-Agent with a real email: taken at runtime from the local `git config user.email` (never in the repo), or `IV_SEC_UA`.
+
 ### `fetch_quote(sym)` (per symbol, every ≤10 s via `fetch_all_quotes`)
 1. Yahoo `1m`, `range=1d`, `includePrePost=true`.
 2. `reg = regularMarketPrice`, `chg = reg / chartPreviousClose − 1`.
@@ -163,6 +174,8 @@ loops:    every 10 s  pollQuotes → renderWatchlist + applyLive
           every 60 s  loadCandles(false)  (1m/1h only: re-sync with Yahoo, keeps the view)
 ```
 
+**Layout:** `#chart` = flex row: `#cv` (the Lightweight Charts canvas) + `#pe` (58 px P/E column, right of the price axis). Legend and settings panel are absolute overlays inside `#chart`.
+
 **Chart layers** (bottom → top): session shading primitive → candles → volume histogram (own scale, bottom 18%) → 4 MA line series → drawings primitive (on the candle series). Legend (HTML overlay, top-left) and settings panel (HTML overlay).
 
 **Key functions**
@@ -177,6 +190,7 @@ loops:    every 10 s  pollQuotes → renderWatchlist + applyLive
 | `openPanel(target)` | settings popover for `"candles"` or an MA id; every change → apply + `saveSettings()` (debounced 300 ms POST) |
 | `chart.subscribeClick` | armed drawing tool or `hoveredObjectId` starting with `lwcd:` → it's a drawing click, close the panel; else `param.hoveredSeries` → candles or MA → `openPanel`; empty space → close |
 | `drawings` (`DrawingManager`) | the drawing engine on the candle series (`bars` getter, magnet off). Mouse/keys built in: click to place an armed tool, drag anchors, Delete removes, Escape cancels. **No toolbar yet**; arm a tool from the console: `iv.drawings.setTool("trend-line")` |
+| `loadEPS(id)` / `renderPE()` | P/E column: labels at round multiples (5x, 10x, 15x… or 1x steps when zoomed in) placed with `candles.priceToCoordinate(pe × eps)`; badge for the current price (candle color) and the crosshair (grey); "loss" / "n/a" + tooltip reason otherwise. Read-only: changes nothing on the chart. Repaints on rAF while visible + every 500 ms (rAF pauses in background tabs), only when the scale/price/crosshair changed |
 | `loadDrawings(id)` | on symbol change: clear, GET `/api/drawings`, shift to local time, `importJSON` |
 | `drawings.on("change")` | debounced 400 ms POST per symbol; `pagehide` sends pending saves via `sendBeacon` |
 
@@ -192,6 +206,7 @@ loops:    every 10 s  pollQuotes → renderWatchlist + applyLive
 | Market | Source | Freshness |
 |---|---|---|
 | US stocks/ETFs (incl. pre/post) | Yahoo | ≈ live (0–1 min) |
+| EPS for the P/E column (US-listed companies) | SEC EDGAR | as filed: a quarter appears once its 10-Q/10-K is filed (weeks after the earnings call) |
 | FX, crypto | Yahoo | ≈ live |
 | German ETFs with `live` | Tradegate (price) + Yahoo `.DE` (candles) | price real-time; candles ~15 min delayed |
 | `^VIX` | Yahoo | ~15 min delayed (no free real-time found) |
@@ -227,3 +242,4 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 | 2026-12-04 | Settings | `6c2230f` | `/api/settings` GET/POST + local `settings.json`; click-to-edit panel via `hoveredSeries`; `DEFAULTS` + `mergeSettings` pattern |
 | 2026-12-04 | Project memory | `194f831` | `AGENTS.md`, `ARCHITECTURE.md`, `todo_list.md`, regrouped `LEARNINGS.md`, `cm-candidates.md`; Manager + Context Masters with zero CMs |
 | 2026-12-04 | Drawing engine | `8524008` | vendored `lightweight-charts-drawing` 0.11.2 (MIT); `DrawingManager` on the candles; `/api/drawings` + gitignored `drawings/<id>.json` (UTC times); click routing between drawings and the style panel; no toolbar yet |
+| 2026-12-04 | P/E column (v1, trial) | (this commit) | `pool.fetch_eps` (SEC EDGAR) → `/api/fundamentals`; `#pe` column beside the price axis showing price ÷ TTM EPS; chart moved into `#cv` |

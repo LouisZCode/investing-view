@@ -39,7 +39,17 @@
   #panel .w { background:#2a2e39; border:1px solid transparent; color:var(--text); border-radius:4px; cursor:pointer;
               width:30px; height:22px; display:flex; align-items:center; justify-content:center; }
   #panel .w.on { border-color:#5b8cff; } #panel .w i { display:block; width:16px; background:currentColor; border-radius:2px; }
-  #chart { grid-column:1 / 2; grid-row:2; position:relative; }
+  #chart { grid-column:1 / 2; grid-row:2; position:relative; display:flex; min-width:0; }
+  #cv { flex:1; min-width:0; position:relative; }
+  /* P/E column: right of the price axis, reference only */
+  #pe { width:58px; flex:none; position:relative; border-left:1px solid #2a2a2a; overflow:hidden; user-select:none;
+        font-size:11px; font-variant-numeric:tabular-nums; color:var(--dim); }
+  #pe .t { position:absolute; left:8px; transform:translateY(-50%); white-space:nowrap; }
+  #pe .t::before { content:""; position:absolute; left:-8px; top:50%; width:4px; height:1px; background:#555; }
+  #pe .b { position:absolute; left:0; right:0; transform:translateY(-50%); padding:2px 0 2px 8px; color:#fff; z-index:1; white-space:nowrap; }
+  #pe .h { position:absolute; top:0; left:0; right:0; padding:5px 0; text-align:center; color:var(--text); font-weight:600;
+           background:var(--bg); z-index:2; cursor:help; border-bottom:1px solid #2a2a2a; }
+  #pe .na { position:absolute; top:50%; width:100%; text-align:center; cursor:help; }
   #side { grid-column:2; grid-row:1 / 3; border-left:1px solid var(--line); background:var(--panel); overflow-y:auto; }
   #side h3 { margin:0; padding:12px; font-size:13px; font-weight:600; border-bottom:1px solid var(--line); }
   table { width:100%; border-collapse:collapse; }
@@ -62,7 +72,7 @@
     <div id="mas"></div>
     <div id="status">loading…</div>
   </div>
-  <div id="chart"><div id="legend"></div></div>
+  <div id="chart"><div id="legend"></div><div id="cv"></div><div id="pe"></div></div>
   <div id="side">
     <h3>Watchlist</h3>
     <table>
@@ -115,7 +125,7 @@ function saveSettings() {                      // debounced: dragging the color 
 const maOn = new Proxy({}, { get: (_, id) => cfg.mas[id]?.on });
 
 // ---------- chart
-const chart = LWC.createChart(document.getElementById("chart"), {
+const chart = LWC.createChart(document.getElementById("cv"), {
   autoSize: true,
   layout: { background: { color: "#0f0f0f" }, textColor: "#d1d4dc" },
   grid: { vertLines: { color: "#1c1c1c" }, horzLines: { color: "#1c1c1c" } },
@@ -317,6 +327,53 @@ addEventListener("pagehide", () => {
 });
 window.iv = { chart, candles, drawings };        // dev handle for the browser console
 
+// ---------- P/E column: P/E = price ÷ trailing-12-month EPS (SEC EDGAR, last 4 quarters).
+// Pure reference: reads the price scale, changes nothing on the chart. Labels at round multiples, badges for
+// the current price and the crosshair.
+const peCol = document.getElementById("pe");
+const PE_STEPS = [1, 5, 10, 25, 50, 100, 250, 500, 1000];   // multiples of 5 (1 only when zoomed in close)
+let eps = null, epsInfo = null, peCrossY = null, peKey = "";
+async function loadEPS(id) {
+  eps = null; epsInfo = { reason: "loading…" };
+  const r = await fetch(`/api/fundamentals?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => ({ reason: "P/E data unavailable" }));
+  if (state.id !== id) return;
+  epsInfo = r; eps = r.eps > 0 ? r.eps : null;
+}
+chart.subscribeCrosshairMove(p => { peCrossY = p.point ? p.point.y : null; });
+const peText = pe => (pe >= 100 ? pe.toFixed(0) : pe.toFixed(1)) + "x";
+function renderPE() {
+  const h = chart.paneSize(0).height, top = candles.coordinateToPrice(0), bot = candles.coordinateToPrice(h);
+  const last = lastBar?.close;
+  const key = [h, top, bot, eps, last, peCrossY, epsInfo?.reason].join("|");
+  if (key === peKey) return;                     // only repaint when something moved
+  peKey = key;
+  const q = epsInfo?.quarters || [];
+  const tip = eps ? `P/E = price ÷ ${eps} (diluted EPS, last 4 quarters to ${q.at(-1)?.end}) · ${epsInfo.entity} · SEC EDGAR`
+                  : (epsInfo?.eps < 0 ? `Loss-making: EPS last 4 quarters = ${epsInfo.eps}, P/E not meaningful` : epsInfo?.reason || "");
+  let html = `<div class="h" title="${tip}">P/E</div>`;
+  if (!eps || top == null || bot == null) {
+    peCol.innerHTML = html + `<div class="na" title="${tip}">${epsInfo?.eps < 0 ? "loss" : epsInfo?.reason === "loading…" ? "…" : "n/a"}</div>`;
+    return;
+  }
+  const hiPE = top / eps, loPE = Math.max(bot / eps, 0), pxPerPE = h / (hiPE - loPE || 1);
+  const step = PE_STEPS.find(s => s * pxPerPE >= 26) ?? 1000;    // keep labels >= 26 px apart
+  for (let pe = Math.ceil(loPE / step) * step || step; pe <= hiPE; pe += step) {
+    const y = candles.priceToCoordinate(pe * eps);
+    if (y != null && y > 26) html += `<div class="t" style="top:${y}px">${pe}x</div>`;
+  }
+  if (last != null) {
+    const y = candles.priceToCoordinate(last), up = lastBar.close >= lastBar.open;
+    if (y != null) html += `<div class="b" style="top:${y}px;background:${up ? cfg.candles.up : cfg.candles.down}">${peText(last / eps)}</div>`;
+  }
+  if (peCrossY != null && peCrossY < h) {
+    const p = candles.coordinateToPrice(peCrossY);
+    if (p != null) html += `<div class="b" style="top:${peCrossY}px;background:#363a45">${peText(p / eps)}</div>`;
+  }
+  peCol.innerHTML = html;
+}
+(function peLoop() { renderPE(); requestAnimationFrame(peLoop); })();   // smooth while visible
+setInterval(renderPE, 500);                       // rAF pauses in background tabs; this keeps it current
+
 // ---------- watchlist
 function renderWatchlist() {
   document.getElementById("wl").innerHTML = symbols.map(s => {
@@ -340,7 +397,7 @@ document.getElementById("tfs").addEventListener("click", e => { if (e.target.dat
 async function select(id, tf) {
   const symbolChanged = id !== state.id || drawingsId === null;
   state = { id, tf };
-  if (symbolChanged) loadDrawings(id);           // drawings belong to the symbol, shared by all timeframes localStorage.setItem("iv.sym", id); localStorage.setItem("iv.tf", tf);
+  if (symbolChanged) { loadDrawings(id); loadEPS(id); }   // drawings + EPS belong to the symbol, not the timeframe localStorage.setItem("iv.sym", id); localStorage.setItem("iv.tf", tf);
   const s = sym(id);
   document.getElementById("sym").textContent = id;
   document.getElementById("name").textContent = s.name;

@@ -43,6 +43,8 @@
 **Proposal-2:** Historical P/E bands: stepped lines that follow trailing EPS quarter by quarter (FAST Graphs style), so 2–3 years back shows the real multiple of that time. Toggle button, own color.
 **Proposal-3:** Left price axis labeled in P/E instead of price (same scale, label = price ÷ today's EPS).
 
+**Update 2026-12-04 (Luis):** Chosen: a **column beside the price axis**, based on **current** data only (no history). Built as v1 trial: `#pe` column, P/E = price ÷ trailing-12-month diluted EPS (SEC, last 4 quarters), labels at 5x/10x/15x…, badges for the current price and the crosshair; "loss" / "n/a" otherwise. Tested: NVDA 17.4x (137.46 ÷ 7.91), MSFT 23.7x (454.03 ÷ 19.16), RDW "loss", SPY "n/a", 0 console errors. **Waiting for Luis's verdict:** keep, adjust, or try another way. Known limit: EPS updates only when the 10-Q is filed (NVDA's latest available quarter ends 2026-07-26).
+
 ## FEATURE-002: Add/search symbols in the app (opened 2026-12-04, Luis)
 
 **Situation:** The watchlist is edited by hand in `watchlist.json`. Luis wants each person to add/search symbols in the UI later ("another day").

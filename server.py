@@ -62,6 +62,11 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json(read_json(SETTINGS, {}))
             if url.path == "/api/drawings":
                 return self._json(read_json(drawings_path(q.get("id", "")), []))
+            if url.path == "/api/fundamentals":
+                sym = pool.symbol_by_id(q.get("id", ""))
+                if not sym:
+                    return self._json({"error": "unknown symbol"}, 400)
+                return self._json(pool.fetch_eps(sym))
             if url.path == "/api/quotes":
                 return self._json(pool.fetch_all_quotes())
             if url.path == "/api/candles":
