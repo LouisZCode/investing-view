@@ -19,6 +19,7 @@
 - `meta.tradingPeriods` (dict with pre/regular/post spans per day) classifies bars into sessions. Use it instead of `currentTradingPeriod` (that is only today → Friday post bars would look like Monday "pre").
 - Quote in pre-market: `regularMarketPrice` = yesterday's close; `chartPreviousClose` (range=1d) = the close before that. In post-market: `regularMarketPrice` = today's close, `chartPreviousClose` = yesterday's.
 - Lightweight Charts: a full-height histogram as background shading looks striped (gaps between columns). A series primitive (`attachPrimitive`, `zOrder: "bottom"`) gives solid bands. `series.data()` strips custom fields (like `s`).
+- Lightweight Charts `subscribeClick` → `param.hoveredSeries` tells which series was clicked: works for candles (on the body) and line series (±3 px). Two clicks <~300 ms apart become a double-click, so the second one is not reported as a click (watch this in automated tests).
 
 ## 2026-12-04 — Dev gotchas
 - `pkill -f "python3 server.py"` misses the server on Homebrew Python (process shows as `Python server.py`). Use `kill $(lsof -ti :8765)`.

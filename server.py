@@ -12,6 +12,15 @@ import pool
 
 PORT = int(os.environ.get("PORT", 8765))
 STATIC = os.path.join(pool.ROOT, "static")
+SETTINGS = os.path.join(pool.ROOT, "settings.json")   # personal chart look, gitignored
+
+
+def read_settings():
+    try:
+        with open(SETTINGS) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -33,6 +42,8 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             if url.path == "/api/symbols":
                 return self._json(pool.load_symbols())
+            if url.path == "/api/settings":
+                return self._json(read_settings())
             if url.path == "/api/quotes":
                 return self._json(pool.fetch_all_quotes())
             if url.path == "/api/candles":
@@ -45,8 +56,23 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"error": str(e)}, 502)
         return super().do_GET()
 
+    def do_POST(self):
+        if urllib.parse.urlparse(self.path).path != "/api/settings":
+            return self._json({"error": "not found"}, 404)
+        try:
+            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            if not isinstance(data, dict):
+                raise ValueError("settings must be a JSON object")
+            tmp = SETTINGS + ".tmp"                       # write-then-rename: never a half-written file
+            with open(tmp, "w") as f:
+                json.dump(data, f, indent=2)
+            os.replace(tmp, SETTINGS)
+            return self._json({"ok": True})
+        except Exception as e:
+            return self._json({"error": str(e)}, 400)
+
     def log_message(self, fmt, *args):  # quieter console
-        if "/api/quotes" not in (args[0] if args else ""):
+        if not any(p in str(args[0] if args else "") for p in ("/api/quotes", "/api/settings")):
             super().log_message(fmt, *args)
 
 

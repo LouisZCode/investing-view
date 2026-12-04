@@ -26,6 +26,19 @@
   #mas button:hover { background:#2a2e39; }
   #legend { position:absolute; top:8px; left:12px; z-index:3; pointer-events:none; font-size:12px;
             display:flex; gap:12px; font-variant-numeric: tabular-nums; }
+  #legend [data-ma] { pointer-events:auto; cursor:pointer; } #legend [data-ma]:hover { text-decoration:underline; }
+  #panel { position:absolute; z-index:5; background:#1e222d; border:1px solid #363a45; border-radius:6px;
+           padding:10px 12px; box-shadow:0 6px 24px #0008; font-size:12px; min-width:220px; }
+  #panel h4 { margin:0 0 8px; font-size:12px; font-weight:600; display:flex; justify-content:space-between; }
+  #panel h4 span { color:var(--dim); cursor:pointer; font-weight:400; }
+  #panel .row { display:flex; align-items:center; gap:6px; margin:6px 0; }
+  #panel .row > label { width:62px; color:var(--dim); }
+  #panel .sw { width:16px; height:16px; border-radius:3px; cursor:pointer; border:1px solid #0006; }
+  #panel .sw.on { outline:2px solid #fff; outline-offset:1px; }
+  #panel input[type=color] { width:22px; height:20px; padding:0; border:0; background:none; cursor:pointer; }
+  #panel .w { background:#2a2e39; border:1px solid transparent; color:var(--text); border-radius:4px; cursor:pointer;
+              width:30px; height:22px; display:flex; align-items:center; justify-content:center; }
+  #panel .w.on { border-color:#5b8cff; } #panel .w i { display:block; width:16px; background:currentColor; border-radius:2px; }
   #chart { grid-column:1 / 2; grid-row:2; position:relative; }
   #side { grid-column:2; grid-row:1 / 3; border-left:1px solid var(--line); background:var(--panel); overflow-y:auto; }
   #side h3 { margin:0; padding:12px; font-size:13px; font-weight:600; border-bottom:1px solid var(--line); }
@@ -69,14 +82,36 @@ let symbols = [], quotes = {};
 let state = { id: localStorage.getItem("iv.sym") || "SPY", tf: localStorage.getItem("iv.tf") || "1h" };
 let lastBar = null, bars = [];
 
-// moving averages: short + long term per type; on/off remembered in the browser
+// moving averages: short + long term per type
 const MAS = [
-  { id: "sma50",  type: "SMA", period: 50,  color: "#f7a600", def: true },
-  { id: "sma200", type: "SMA", period: 200, color: "#e91e63", def: true },
-  { id: "ema20",  type: "EMA", period: 20,  color: "#2962ff", def: false },
-  { id: "ema50",  type: "EMA", period: 50,  color: "#ab47bc", def: false },
+  { id: "sma50",  type: "SMA", period: 50 },
+  { id: "sma200", type: "SMA", period: 200 },
+  { id: "ema20",  type: "EMA", period: 20 },
+  { id: "ema50",  type: "EMA", period: 50 },
 ];
-const maOn = { ...Object.fromEntries(MAS.map(m => [m.id, m.def])), ...JSON.parse(localStorage.getItem("iv.mas") || "{}") };
+
+// look & feel: defaults here, personal overrides in settings.json (local, gitignored, auto-saved)
+const DEFAULTS = {
+  candles: { up: "#26a69a", down: "#ef5350" },
+  mas: {
+    sma50:  { on: true,  color: "#f7a600", width: 2 },
+    sma200: { on: true,  color: "#e91e63", width: 2 },
+    ema20:  { on: false, color: "#2962ff", width: 2 },
+    ema50:  { on: false, color: "#ab47bc", width: 2 },
+  },
+};
+let cfg = structuredClone(DEFAULTS);
+function mergeSettings(saved = {}) {
+  cfg.candles = { ...DEFAULTS.candles, ...saved.candles };
+  MAS.forEach(m => cfg.mas[m.id] = { ...DEFAULTS.mas[m.id], ...saved.mas?.[m.id] });
+}
+let saveTimer;
+function saveSettings() {                      // debounced: dragging the color picker = one write
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => fetch("/api/settings", { method: "POST", body: JSON.stringify(cfg) })
+    .catch(e => status("settings not saved: " + e.message)), 300);
+}
+const maOn = new Proxy({}, { get: (_, id) => cfg.mas[id]?.on });
 
 // ---------- chart
 const chart = LWC.createChart(document.getElementById("chart"), {
@@ -94,9 +129,22 @@ const candles = chart.addSeries(LWC.CandlestickSeries, {
 const volume = chart.addSeries(LWC.HistogramSeries, { priceScaleId: "", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
 volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
 MAS.forEach(m => m.series = chart.addSeries(LWC.LineSeries, {
-  color: m.color, lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
-  crosshairMarkerVisible: false, visible: maOn[m.id],
+  priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
 }));
+
+const volColor = b => (b.close >= b.open ? cfg.candles.up : cfg.candles.down) + "55";
+function applyCandleColors() {
+  const { up, down } = cfg.candles;
+  candles.applyOptions({ upColor: up, downColor: down, wickUpColor: up, wickDownColor: down });
+  if (bars.length) volume.setData(bars.map(b => ({ time: b.time, value: b.volume, color: volColor(b) })));
+}
+function applyMA(m) {
+  const c = cfg.mas[m.id];
+  m.series.applyOptions({ color: c.color, lineWidth: c.width, visible: c.on });
+  const btn = document.querySelector(`#mas button[data-ma="${m.id}"]`);
+  if (btn) { btn.classList.toggle("on", c.on); btn.style.setProperty("--c", c.color); }
+}
+function applySettings() { applyCandleColors(); MAS.forEach(applyMA); renderLegend(); }
 
 // pre/post-market background: series primitive painting one solid band per run of pre/post bars
 const SESSION_BG = { pre: "rgba(255,167,38,0.07)", post: "rgba(41,98,255,0.09)" };
@@ -164,21 +212,81 @@ function renderLegend(param) {
   const d = sym(state.id)?.decimals ?? 2;
   document.getElementById("legend").innerHTML = MAS.filter(m => maOn[m.id]).map(m => {
     const v = param?.time ? param.seriesData.get(m.series)?.value : m.values?.[m.values.length - 1];
-    return `<span><span style="color:${m.color}">${m.type} ${m.period}</span> ${v == null ? "—" : fmt(v, d)}</span>`;
+    return `<span><span data-ma="${m.id}" title="edit" style="color:${cfg.mas[m.id].color}">${m.type} ${m.period}</span> ${v == null ? "—" : fmt(v, d)}</span>`;
   }).join("");
 }
 chart.subscribeCrosshairMove(renderLegend);
 document.getElementById("mas").innerHTML = MAS.map(m =>
-  `<button data-ma="${m.id}" class="${maOn[m.id] ? "on" : ""}" style="--c:${m.color}" title="${m.type} ${m.period} on/off"><i></i>${m.type} ${m.period}</button>`).join("");
+  `<button data-ma="${m.id}" title="${m.type} ${m.period} on/off"><i></i>${m.type} ${m.period}</button>`).join("");
 document.getElementById("mas").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   const m = MAS.find(x => x.id === b.dataset.ma);
-  maOn[m.id] = !maOn[m.id];
-  localStorage.setItem("iv.mas", JSON.stringify(maOn));
-  b.classList.toggle("on", maOn[m.id]);
-  m.series.applyOptions({ visible: maOn[m.id] });
-  renderLegend();
+  cfg.mas[m.id].on = !cfg.mas[m.id].on;
+  applyMA(m); renderLegend(); saveSettings();
 });
+
+// ---------- settings panel: click a candle or a line (or its legend label) to edit it
+const SWATCHES = ["#ef5350", "#26a69a", "#2962ff", "#42a5f5", "#90caf9", "#00bcd4", "#f7a600", "#ab47bc", "#e91e63", "#d1d4dc"];
+const panel = document.createElement("div");
+panel.id = "panel"; panel.hidden = true;
+document.getElementById("chart").appendChild(panel);
+
+function colorRow(label, value, onChange) {
+  const row = document.createElement("div"); row.className = "row";
+  row.innerHTML = `<label>${label}</label>` + SWATCHES.map(c =>
+    `<span class="sw ${c === value ? "on" : ""}" data-c="${c}" style="background:${c}"></span>`).join("") +
+    `<input type="color" value="${value}" title="custom color">`;
+  const set = c => {
+    row.querySelectorAll(".sw").forEach(s => s.classList.toggle("on", s.dataset.c === c));
+    row.querySelector("input").value = c; onChange(c);
+  };
+  row.addEventListener("click", e => { if (e.target.dataset.c) set(e.target.dataset.c); });
+  row.querySelector("input").addEventListener("input", e => set(e.target.value));
+  return row;
+}
+
+function openPanel(target, x, y) {
+  panel.innerHTML = "";
+  const h = document.createElement("h4");
+  const ma = MAS.find(m => m.id === target);
+  h.innerHTML = `${ma ? `${ma.type} ${ma.period}` : "Candles"}<span title="close">✕</span>`;
+  h.querySelector("span").onclick = closePanel;
+  panel.appendChild(h);
+  if (ma) {
+    const c = cfg.mas[ma.id];
+    panel.appendChild(colorRow("Color", c.color, v => { c.color = v; applyMA(ma); renderLegend(); saveSettings(); }));
+    const row = document.createElement("div"); row.className = "row";
+    row.innerHTML = `<label>Thickness</label>` + [1, 2, 3, 4].map(w =>
+      `<span class="w ${w === c.width ? "on" : ""}" data-w="${w}" title="${w}px"><i style="height:${w}px"></i></span>`).join("");
+    row.addEventListener("click", e => {
+      const el = e.target.closest("[data-w]"); if (!el) return;
+      c.width = +el.dataset.w;
+      row.querySelectorAll(".w").forEach(s => s.classList.toggle("on", s === el));
+      applyMA(ma); saveSettings();
+    });
+    panel.appendChild(row);
+  } else {
+    panel.appendChild(colorRow("Up", cfg.candles.up, v => { cfg.candles.up = v; applyCandleColors(); saveSettings(); }));
+    panel.appendChild(colorRow("Down", cfg.candles.down, v => { cfg.candles.down = v; applyCandleColors(); saveSettings(); }));
+  }
+  panel.hidden = false;
+  const box = document.getElementById("chart").getBoundingClientRect();     // keep inside the chart
+  panel.style.left = Math.min(x + 12, box.width - panel.offsetWidth - 70) + "px";
+  panel.style.top = Math.min(y + 12, box.height - panel.offsetHeight - 40) + "px";
+}
+function closePanel() { panel.hidden = true; }
+
+chart.subscribeClick(p => {
+  if (!p.point) return;
+  const ma = MAS.find(m => m.series === p.hoveredSeries && cfg.mas[m.id].on);
+  if (ma) openPanel(ma.id, p.point.x, p.point.y);
+  else if (p.hoveredSeries === candles) openPanel("candles", p.point.x, p.point.y);
+  else closePanel();
+});
+document.getElementById("legend").addEventListener("click", e => {
+  const id = e.target.dataset.ma; if (id) openPanel(id, e.target.offsetLeft, 16);
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
 
 // ---------- watchlist
 function renderWatchlist() {
@@ -221,7 +329,7 @@ async function loadCandles(fit) {
   shading.set(bars);
   candles.setData(bars);
   setMAs();
-  volume.setData(bars.map(b => ({ time: b.time, value: b.volume, color: b.close >= b.open ? "#26a69a55" : "#ef535055" })));
+  volume.setData(bars.map(b => ({ time: b.time, value: b.volume, color: volColor(b) })));
   lastBar = bars[bars.length - 1] || null;
   if (fit) chart.timeScale().setVisibleLogicalRange({ from: bars.length - 150, to: bars.length + 8 });
   const ext = bars.some(b => b.s) ? " · pre/post shaded" : "";
@@ -267,6 +375,8 @@ async function pollQuotes() {
 }
 
 (async () => {
+  mergeSettings(await fetch("/api/settings").then(r => r.json()).catch(() => ({})));
+  applySettings();
   symbols = await fetch("/api/symbols").then(r => r.json());
   if (!sym(state.id)) state.id = symbols[0].id;
   renderWatchlist();
