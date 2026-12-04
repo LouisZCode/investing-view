@@ -203,4 +203,4 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 | 2026-12-04 | MVP | `2ab2d9d` | `pool.py` (Yahoo + Tradegate) → `server.py` proxy → `index.html` with Lightweight Charts; watchlist + candles + volume; timeframes 1m/1h/1W/1M; Yahoo live-bar merging; extended hours (session tags, shading primitive, `pre`/`post` quotes); personal `watchlist.json` |
 | 2026-12-04 | Moving averages | `fac381f` | 4 line series (SMA 50/200, EMA 20/50) computed in the browser; legend overlay; toggle buttons |
 | 2026-12-04 | Settings | `6c2230f` | `/api/settings` GET/POST + local `settings.json`; click-to-edit panel via `hoveredSeries`; `DEFAULTS` + `mergeSettings` pattern |
-| 2026-12-04 | Project memory | (this commit) | `AGENTS.md`, `ARCHITECTURE.md`, `todo_list.md`, regrouped `LEARNINGS.md`, `cm-candidates.md`; Manager + Context Masters with zero CMs |
+| 2026-12-04 | Project memory | `194f831` | `AGENTS.md`, `ARCHITECTURE.md`, `todo_list.md`, regrouped `LEARNINGS.md`, `cm-candidates.md`; Manager + Context Masters with zero CMs |
