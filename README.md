@@ -11,6 +11,8 @@ Timeframes: **1m** (7 days) · **1h** (2 years) · **1W** · **1M** (full histor
 
 Extended hours (US stocks/ETFs): watchlist **Last** = live price with a `pre`/`post` tag, **Chg%** = regular-session day change (TradingView-style: pre-market shows yesterday's, regular shows today's live, post keeps today's final), **Ext** = extended-hours move vs the regular close, empty during regular hours. 1m/1h charts include pre/post candles on shaded bands (orange = pre, blue = post); 1W/1M stay regular-session only.
 
+Moving averages: **SMA 50 / SMA 200** (on by default) and **EMA 20 / EMA 50** (off), each with an on/off button in the top bar (remembered in the browser). The legend top-left shows their values, following the mouse. Calculated in the browser from the loaded candles, so they work on every timeframe and update live.
+
 No dependencies (Python stdlib + vendored TradingView Lightweight Charts v5.3.0, Apache 2.0).
 
 ## Your watchlist (`watchlist.json`)

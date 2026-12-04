@@ -18,6 +18,14 @@
   #tfs button { background:none; border:0; color:var(--dim); padding:4px 8px; cursor:pointer; border-radius:4px; }
   #tfs button.on, #tfs button:hover { color:var(--text); background:#2a2e39; }
   #status { margin-left:auto; color:var(--dim); font-size:11px; }
+  #mas { display:flex; gap:4px; padding-left:10px; border-left:1px solid var(--line); }
+  #mas button { background:none; border:1px solid transparent; color:var(--dim); padding:3px 7px; cursor:pointer;
+                border-radius:4px; font-size:12px; display:flex; align-items:center; gap:5px; }
+  #mas button i { width:10px; height:2px; border-radius:1px; background:currentColor; opacity:.35; }
+  #mas button.on { color:var(--text); border-color:#2a2e39; } #mas button.on i { opacity:1; background:var(--c); }
+  #mas button:hover { background:#2a2e39; }
+  #legend { position:absolute; top:8px; left:12px; z-index:3; pointer-events:none; font-size:12px;
+            display:flex; gap:12px; font-variant-numeric: tabular-nums; }
   #chart { grid-column:1 / 2; grid-row:2; position:relative; }
   #side { grid-column:2; grid-row:1 / 3; border-left:1px solid var(--line); background:var(--panel); overflow-y:auto; }
   #side h3 { margin:0; padding:12px; font-size:13px; font-weight:600; border-bottom:1px solid var(--line); }
@@ -38,9 +46,10 @@
   <div id="top">
     <div id="title"><b id="sym">—</b><span id="name"></span></div>
     <div id="tfs"></div>
+    <div id="mas"></div>
     <div id="status">loading…</div>
   </div>
-  <div id="chart"></div>
+  <div id="chart"><div id="legend"></div></div>
   <div id="side">
     <h3>Watchlist</h3>
     <table>
@@ -58,7 +67,16 @@ const LWC = LightweightCharts;
 
 let symbols = [], quotes = {};
 let state = { id: localStorage.getItem("iv.sym") || "SPY", tf: localStorage.getItem("iv.tf") || "1h" };
-let lastBar = null;
+let lastBar = null, bars = [];
+
+// moving averages: short + long term per type; on/off remembered in the browser
+const MAS = [
+  { id: "sma50",  type: "SMA", period: 50,  color: "#f7a600", def: true },
+  { id: "sma200", type: "SMA", period: 200, color: "#e91e63", def: true },
+  { id: "ema20",  type: "EMA", period: 20,  color: "#2962ff", def: false },
+  { id: "ema50",  type: "EMA", period: 50,  color: "#ab47bc", def: false },
+];
+const maOn = { ...Object.fromEntries(MAS.map(m => [m.id, m.def])), ...JSON.parse(localStorage.getItem("iv.mas") || "{}") };
 
 // ---------- chart
 const chart = LWC.createChart(document.getElementById("chart"), {
@@ -75,6 +93,10 @@ const candles = chart.addSeries(LWC.CandlestickSeries, {
 });
 const volume = chart.addSeries(LWC.HistogramSeries, { priceScaleId: "", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
 volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+MAS.forEach(m => m.series = chart.addSeries(LWC.LineSeries, {
+  color: m.color, lineWidth: 2, priceLineVisible: false, lastValueVisible: false,
+  crosshairMarkerVisible: false, visible: maOn[m.id],
+}));
 
 // pre/post-market background: series primitive painting one solid band per run of pre/post bars
 const SESSION_BG = { pre: "rgba(255,167,38,0.07)", post: "rgba(41,98,255,0.09)" };
@@ -109,6 +131,54 @@ const fmt = (v, d) => v == null ? "" : v.toLocaleString("en-US", { minimumFracti
 const pct = v => v == null ? "" : (v >= 0 ? "+" : "") + v.toFixed(2) + "%";
 const cls = v => v == null ? "dim" : v >= 0 ? "up" : "down";
 const status = t => document.getElementById("status").textContent = t;
+
+// ---------- moving averages
+// value at bar i (needs m.values[i-1] for EMA); null until `period` bars exist
+function maAt(m, i) {
+  const p = m.period;
+  if (i < p - 1) return null;
+  const prev = m.values[i - 1];
+  if (m.type === "EMA" && prev != null) return prev + (bars[i].close - prev) * 2 / (p + 1);
+  let sum = 0; for (let j = i - p + 1; j <= i; j++) sum += bars[j].close;   // SMA (also EMA seed)
+  return sum / p;
+}
+const maPoint = (m, i) => m.values[i] == null ? { time: bars[i].time } : { time: bars[i].time, value: m.values[i] };
+function setMAs() {
+  MAS.forEach(m => {
+    m.values = [];
+    if (m.type === "SMA") {                       // rolling sum: O(n) for 8k+ bars
+      let sum = 0;
+      bars.forEach((b, i) => { sum += b.close; if (i >= m.period) sum -= bars[i - m.period].close;
+                               m.values[i] = i >= m.period - 1 ? sum / m.period : null; });
+    } else bars.forEach((_, i) => m.values[i] = maAt(m, i));
+    m.series.setData(bars.map((_, i) => maPoint(m, i)));
+  });
+  renderLegend();
+}
+function updateLastMA() {
+  const i = bars.length - 1;
+  MAS.forEach(m => { m.values[i] = maAt(m, i); m.series.update(maPoint(m, i)); });
+  renderLegend();
+}
+function renderLegend(param) {
+  const d = sym(state.id)?.decimals ?? 2;
+  document.getElementById("legend").innerHTML = MAS.filter(m => maOn[m.id]).map(m => {
+    const v = param?.time ? param.seriesData.get(m.series)?.value : m.values?.[m.values.length - 1];
+    return `<span><span style="color:${m.color}">${m.type} ${m.period}</span> ${v == null ? "—" : fmt(v, d)}</span>`;
+  }).join("");
+}
+chart.subscribeCrosshairMove(renderLegend);
+document.getElementById("mas").innerHTML = MAS.map(m =>
+  `<button data-ma="${m.id}" class="${maOn[m.id] ? "on" : ""}" style="--c:${m.color}" title="${m.type} ${m.period} on/off"><i></i>${m.type} ${m.period}</button>`).join("");
+document.getElementById("mas").addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const m = MAS.find(x => x.id === b.dataset.ma);
+  maOn[m.id] = !maOn[m.id];
+  localStorage.setItem("iv.mas", JSON.stringify(maOn));
+  b.classList.toggle("on", maOn[m.id]);
+  m.series.applyOptions({ visible: maOn[m.id] });
+  renderLegend();
+});
 
 // ---------- watchlist
 function renderWatchlist() {
@@ -147,9 +217,10 @@ async function loadCandles(fit) {
   const { id, tf } = state;
   const res = await fetch(`/api/candles?id=${id}&tf=${tf}`).then(r => r.json());
   if (res.error || state.id !== id || state.tf !== tf) { if (res.error) status("error: " + res.error); return; }
-  const bars = res.bars.map(b => ({ ...b, time: b.time + TZ_SHIFT }));
+  bars = res.bars.map(b => ({ ...b, time: b.time + TZ_SHIFT }));
   shading.set(bars);
   candles.setData(bars);
+  setMAs();
   volume.setData(bars.map(b => ({ time: b.time, value: b.volume, color: b.close >= b.open ? "#26a69a55" : "#ef535055" })));
   lastBar = bars[bars.length - 1] || null;
   if (fit) chart.timeScale().setVisibleLogicalRange({ from: bars.length - 150, to: bars.length + 8 });
@@ -174,14 +245,16 @@ function applyLive() {
       : lastBar.time + Math.floor((t - lastBar.time) / step) * step;
     if (start > lastBar.time) {
       lastBar = { time: start, open: price, high: price, low: price, close: price, volume: 0, ...(s && { s }) };
-      shading.bars.push(lastBar); shading.requestUpdate?.();
+      bars.push(lastBar); shading.requestUpdate?.();
       candles.update(lastBar);
+      updateLastMA();
       return;
     }
   }
   lastBar = { ...lastBar, close: price, high: Math.max(lastBar.high, price), low: Math.min(lastBar.low, price) };
-  shading.bars[shading.bars.length - 1] = lastBar;
+  bars[bars.length - 1] = lastBar;
   candles.update(lastBar);
+  updateLastMA();
 }
 
 async function pollQuotes() {
