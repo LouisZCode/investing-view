@@ -259,4 +259,4 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 | 2026-12-04 | Drawing engine | `8524008` | vendored `lightweight-charts-drawing` 0.11.2 (MIT); `DrawingManager` on the candles; `/api/drawings` + gitignored `drawings/<id>.json` (UTC times); click routing between drawings and the style panel; no toolbar yet |
 | 2026-12-04 | P/E column (v1, trial) | `e3f5f72` | `pool.fetch_eps` (SEC EDGAR) → `/api/fundamentals`; `#pe` column beside the price axis showing price ÷ TTM EPS; chart moved into `#cv` |
 | 2026-12-04 | Earnings markers + schedule | `9f05961` | `fetch_earnings` (SEC 8-K 2.02 + Nasdaq) → `data/earnings.json` + `/api/earnings`; hourly `scheduler` thread in `server.py`; `pending` 10-Q detection; "E" markers, legend result, next date; P/E quarter note |
-| 2026-12-04 | Earnings diamonds at the date axis | (this commit) | series markers replaced by the `#elayer` HTML strip above the date axis (diamonds, tooltip per release) |
+| 2026-12-04 | Earnings diamonds at the date axis | `804f751` | series markers replaced by the `#elayer` HTML strip above the date axis (diamonds, tooltip per release) |
