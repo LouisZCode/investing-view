@@ -51,12 +51,17 @@
            background:var(--bg); z-index:2; cursor:help; border-bottom:1px solid #2a2a2a; }
   #pe .na { position:absolute; top:50%; width:100%; text-align:center; cursor:help; }
   #pe .h small { display:block; font-size:10px; font-weight:400; color:var(--dim); margin-top:1px; }
-  /* earnings: next date in the header + dashed "E" in the future area of the chart */
+  /* earnings: next date in the header + diamonds on a strip right above the date axis */
   #nexte-h { color:#f7a600; margin-left:10px; font-size:12px; cursor:help; }
-  #nexte { position:absolute; z-index:3; transform:translateX(-50%); width:18px; height:18px; border-radius:50%;
-           border:1px dashed #f7a600; color:#f7a600; font-size:10px; font-weight:600; display:flex;
-           align-items:center; justify-content:center; cursor:help; background:#0f0f0f; }
-  #nexte[hidden] { display:none; }
+  #elayer { position:absolute; inset:0; pointer-events:none; z-index:3; overflow:hidden; }
+  #elayer .ed { position:absolute; width:16px; height:16px; transform:translate(-50%, -50%); pointer-events:auto; cursor:help;
+                display:flex; align-items:center; justify-content:center; font:700 9px -apple-system, sans-serif; color:#111; }
+  #elayer .ed::before { content:""; position:absolute; inset:2px; background:#f7a600; transform:rotate(45deg); border-radius:2px;
+                        box-shadow:0 0 0 1px #0f0f0f; }
+  #elayer .ed b { position:relative; }
+  #elayer .ed.next { color:#f7a600; }
+  #elayer .ed.next::before { background:#0f0f0f; border:1px dashed #f7a600; }
+  #elayer .ed:hover::before { filter:brightness(1.25); }
   #legend .e { color:#f7a600; }
   #side { grid-column:2; grid-row:1 / 3; border-left:1px solid var(--line); background:var(--panel); overflow-y:auto; }
   #side h3 { margin:0; padding:12px; font-size:13px; font-weight:600; border-bottom:1px solid var(--line); }
@@ -388,13 +393,13 @@ function renderPE() {
   peCol.innerHTML = html;
 }
 
-// ---------- earnings (FEATURE-010): "E" under the candle of each earnings release; hover = result in the legend.
-// Next date: header text + dashed "E" in the future area. Data: /api/earnings (SEC dates + Nasdaq results/next).
-const eMarkers = LWC.createSeriesMarkers(candles, []);
-let earnings = null, eByTime = new Map();
-const nextE = document.createElement("div");
-nextE.id = "nexte"; nextE.textContent = "E"; nextE.hidden = true;
-document.getElementById("cv").appendChild(nextE);
+// ---------- earnings (FEATURE-010): orange "E" diamonds on a strip right above the date axis, one per earnings
+// release (hover = tooltip with the result; the legend shows it too). Next date: header text + dashed diamond in
+// the future area. Data: /api/earnings (SEC dates + Nasdaq results/next).
+let earnings = null, eByTime = new Map(), eKey = "";
+const eLayer = document.createElement("div");
+eLayer.id = "elayer";
+document.getElementById("cv").appendChild(eLayer);
 const dayTs = iso => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 1000;   // local midnight in chart time
 async function loadEarnings(id) {
   earnings = null; setEarningsMarkers(); renderNextHeader();
@@ -423,7 +428,7 @@ function setEarningsMarkers() {
       eByTime.get(t).push(e);
     }
   }
-  eMarkers.setMarkers([...eByTime.keys()].map(time => ({ time, position: "belowBar", shape: "circle", color: "#f7a600", text: "E", size: 1 })));
+  eKey = "";                                       // force a repaint of the diamonds
 }
 const eText = e => `<span class="e">E ${fmtDay(e.date)}${e.eps != null
   ? ` · EPS ${e.eps} vs ${e.forecast ?? "?"} est.${e.surprise != null ? ` (${e.surprise >= 0 ? "+" : ""}${e.surprise}%)` : ""}`
@@ -437,21 +442,35 @@ function renderNextHeader() {
   el.textContent = n ? `E ${fmtDay(n.date)}${n.estimated ? " (est.)" : ""}` : "";
   el.title = n ? nextTip(n) : "";
 }
-function renderNextE() {                          // future bars don't exist: place by average bar spacing
-  const n = earnings?.next;
-  if (!n || bars.length < 2) { nextE.hidden = true; return; }
+const eTip = e => `Earnings ${fmtDay(e.date)}` + (e.eps != null
+  ? ` · EPS ${e.eps} vs ${e.forecast ?? "?"} est.${e.surprise != null ? ` (${e.surprise >= 0 ? "+" : ""}${e.surprise}%)` : ""}${e.quarter ? ` · quarter ${e.quarter}` : ""}`
+  : " · earnings release (no result data this far back)");
+function nextX(n) {                               // future bars don't exist: place by average bar spacing
+  if (bars.length < 2) return null;
   const k = Math.min(200, bars.length - 1), step = (bars.at(-1).time - bars.at(-1 - k).time) / k;
   // logicalToCoordinate returns 0 for fractional indexes -> interpolate between two whole bars
   const ts = chart.timeScale(), L = bars.length - 1 + (dayTs(n.date) - bars.at(-1).time) / step, f = Math.floor(L);
   const x0 = ts.logicalToCoordinate(f), x1 = ts.logicalToCoordinate(f + 1);
-  const x = x0 == null || x1 == null ? null : x0 + (L - f) * (x1 - x0);
-  if (x == null || x < 10 || x > ts.width() - 10) { nextE.hidden = true; return; }
-  nextE.hidden = false;
-  nextE.style.left = x + "px"; nextE.style.top = (chart.paneSize(0).height - 24) + "px"; nextE.title = nextTip(n);
+  return x0 == null || x1 == null ? null : x0 + (L - f) * (x1 - x0);
+}
+function renderE() {
+  const ts = chart.timeScale(), h = chart.paneSize(0).height, w = ts.width(), r = ts.getVisibleLogicalRange();
+  const key = [h, w, r?.from, r?.to, earnings?.next?.date].join("|");
+  if (key === eKey) return;                       // only repaint after scroll/zoom/resize/new data
+  eKey = key;
+  const y = h - 10, inView = x => x != null && x >= 0 && x <= w;
+  let html = "";
+  for (const [t, list] of eByTime) {
+    const x = ts.timeToCoordinate(t);
+    if (inView(x)) html += `<div class="ed" style="left:${x}px;top:${y}px" title="${list.map(eTip).join("\n")}"><b>E</b></div>`;
+  }
+  const n = earnings?.next, x = n && nextX(n);
+  if (n && inView(x)) html += `<div class="ed next" style="left:${x}px;top:${y}px" title="${nextTip(n)}"><b>E</b></div>`;
+  eLayer.innerHTML = html;
 }
 
-(function peLoop() { renderPE(); renderNextE(); requestAnimationFrame(peLoop); })();   // smooth while visible
-setInterval(() => { renderPE(); renderNextE(); }, 500);   // rAF pauses in background tabs; this keeps it current
+(function peLoop() { renderPE(); renderE(); requestAnimationFrame(peLoop); })();   // smooth while visible
+setInterval(() => { renderPE(); renderE(); }, 500);   // rAF pauses in background tabs; this keeps it current
 
 // ---------- watchlist
 function renderWatchlist() {

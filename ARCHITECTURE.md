@@ -185,7 +185,7 @@ loops:    every 10 s  pollQuotes → renderWatchlist + applyLive
           every 60 s  loadCandles(false)  (1m/1h only: re-sync with Yahoo, keeps the view)
 ```
 
-**Layout:** `#chart` = flex row: `#cv` (the Lightweight Charts canvas) + `#pe` (58 px P/E column, right of the price axis). Legend and settings panel are absolute overlays inside `#chart`.
+**Layout:** `#chart` = flex row: `#cv` (the Lightweight Charts canvas) + `#pe` (58 px P/E column, right of the price axis). Legend and settings panel are absolute overlays inside `#chart`; the earnings layer `#elayer` is an overlay inside `#cv`.
 
 **Chart layers** (bottom → top): session shading primitive → candles → volume histogram (own scale, bottom 18%) → 4 MA line series → drawings primitive (on the candle series). Legend (HTML overlay, top-left) and settings panel (HTML overlay).
 
@@ -203,8 +203,9 @@ loops:    every 10 s  pollQuotes → renderWatchlist + applyLive
 | `drawings` (`DrawingManager`) | the drawing engine on the candle series (`bars` getter, magnet off). Mouse/keys built in: click to place an armed tool, drag anchors, Delete removes, Escape cancels. **No toolbar yet**; arm a tool from the console: `iv.drawings.setTool("trend-line")` |
 | `loadEPS(id)` / `renderPE()` | P/E column: labels at round multiples (5x, 10x, 15x… or 1x steps when zoomed in) placed with `candles.priceToCoordinate(pe × eps)`; badge for the current price (candle color) and the crosshair (grey); "loss" / "n/a" + tooltip reason otherwise. Read-only: changes nothing on the chart. Repaints on rAF while visible + every 500 ms (rAF pauses in background tabs), only when the scale/price/crosshair changed |
 | P/E header note | `Jul '26` = month of the last SEC quarter used; `⏳` + tooltip when `pending` |
-| `loadEarnings(id)` / `setEarningsMarkers()` | "E" series markers (`createSeriesMarkers`) under the bar of each `past` date: intraday = first bar of that day, 1W/1M = the bar containing it. `eByTime` maps bar time → releases; `renderLegend` appends `E <date> · EPS a vs f est. (+s%)` when the crosshair is on that bar |
-| `renderNextHeader()` / `renderNextE()` | next date as text after the company name ("E Jan 27 '27 (est.)") + a dashed "E" in the future area, x placed by average bar spacing (hidden when off-screen) |
+| `loadEarnings(id)` / `setEarningsMarkers()` | maps each `past` date to a bar (intraday = first bar of that day, 1W/1M = the bar containing it) → `eByTime` (bar time → releases). `renderLegend` appends `E <date> · EPS a vs f est. (+s%)` when the crosshair is on that bar |
+| `renderE()` (HTML layer `#elayer` over the chart) | orange **diamonds with "E"** on a strip 10 px above the date axis, x = `timeToCoordinate(bar)`; tooltip = result. The next date = dashed diamond, x by average bar spacing (`nextX`). Repaints only when the visible range / size changes |
+| `renderNextHeader()` | next date as text after the company name ("E Jan 27 '27 (est.)") |
 | `loadDrawings(id)` | on symbol change: clear, GET `/api/drawings`, shift to local time, `importJSON` |
 | `drawings.on("change")` | debounced 400 ms POST per symbol; `pagehide` sends pending saves via `sendBeacon` |
 
@@ -258,3 +259,4 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 | 2026-12-04 | Drawing engine | `8524008` | vendored `lightweight-charts-drawing` 0.11.2 (MIT); `DrawingManager` on the candles; `/api/drawings` + gitignored `drawings/<id>.json` (UTC times); click routing between drawings and the style panel; no toolbar yet |
 | 2026-12-04 | P/E column (v1, trial) | `e3f5f72` | `pool.fetch_eps` (SEC EDGAR) → `/api/fundamentals`; `#pe` column beside the price axis showing price ÷ TTM EPS; chart moved into `#cv` |
 | 2026-12-04 | Earnings markers + schedule | `9f05961` | `fetch_earnings` (SEC 8-K 2.02 + Nasdaq) → `data/earnings.json` + `/api/earnings`; hourly `scheduler` thread in `server.py`; `pending` 10-Q detection; "E" markers, legend result, next date; P/E quarter note |
+| 2026-12-04 | Earnings diamonds at the date axis | (this commit) | series markers replaced by the `#elayer` HTML strip above the date axis (diamonds, tooltip per release) |

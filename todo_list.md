@@ -173,6 +173,7 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 **Update 2026-12-04 (Luis):** P1 chosen, plus a note in the P/E column of the quarter it is based on ("Jul '26").
 **→ Solution (solved 2026-12-04):** `fetch_earnings` (SEC 8-K item 2.02 dates + Nasdaq results/next date) saved in `data/earnings.json`; hourly scheduler thread in `server.py` refreshes what is due (24 h calendar, hourly after a passed date, EPS every 6 h while a 10-Q is pending). Chart: orange "E" under each earnings bar, hover → "E Nov 17 '26 · EPS 2.68 vs 2.47 est. (+8.5%)", next date in the header + dashed "E" in the future area, P/E header "Jul '26 ⏳" for NVDA (reported Nov 17, 10-Q not filed). Tested NVDA/MSFT on 1h/1W/1M, SPY (none), 0 console errors. Autostart (OPS-001) not done: the schedule runs while the server runs. Commit `9f05961`.
 
+**Update 2026-12-04 (Luis):** E's moved from under the candles to a strip right above the date axis, as orange diamonds with the "E" inside (tooltip = result). Commit: see `ARCHITECTURE.md` phase ledger.
 ## DOCS-001: Project memory for future sessions (opened 2026-12-04, Luis)
 **Situation:** Need ARCHITECTURE, todo list, learnings and AGENTS.md so any session understands the project.
 **→ Solution (solved 2026-12-04):** `ARCHITECTURE.md` (system map + phase ledger), `todo_list.md` (this file), `LEARNINGS.md` (regrouped, dated), `AGENTS.md` (laws, preferences, decisions ledger), Manager + Context Masters installed with zero CMs + `cm-candidates.md`.
