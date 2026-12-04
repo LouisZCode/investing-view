@@ -35,15 +35,14 @@
 **Proposal-1:** Local gitignored `trades.json` (one list, all symbols: date, symbol, side, qty, price, fees, portfolio value at that time). The chart shows buy/sell arrows (Lightweight Charts series markers) with a tooltip; a small panel shows position, average cost and PnL.
 **Proposal-2:** Same, but imported from the broker's CSV export instead of entered by hand / by the LLM.
 
-## FEATURE-009: P/E multiple scale beside the price (opened 2026-12-04, Luis)
+## FEATURE-010: Earnings "E" markers + schedule for earnings data (opened 2026-12-04, Luis)
 
-**Situation:** Luis wants to see, next to the price, which P/E multiple the stock trades at: levels at P/E 5, 10, 15, 20… (price = P/E × EPS). **Reference only**: it must not change candles, MAs or drawings. Data: SEC EDGAR `companyconcept/.../EarningsPerShareDiluted` (free, official, quarterly; tested: NVDA TTM EPS 7.91). Yahoo P/E needs a crumb and was rate-limited (429). Only US-listed companies have this; ETFs, FX, crypto show nothing.
+**Situation:** Luis wants (1) a small **"E"** on the chart for each earnings date, past ones with the result, the next one before it happens; (2) the earnings dates saved, so the app knows when to fetch new numbers and refresh the P/E. Today the P/E refreshes only by a 12 h in-memory cache (on first view after restart/expiry) and depends on the SEC 10-Q, which can lag the earnings call: NVDA reported 2026-11-17 (8-K) but its 10-Q is not filed yet, so the P/E still uses the July quarter.
+Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings-release dates (NVDA: 26). Nasdaq `api/analyst/<sym>/earnings-date` = next date when announced (AVGO Dec 9 after close, MSFT Jan 27 estimated, CAKE none yet). Nasdaq `api/company/<sym>/earnings-surprise` = reported EPS **same day** + consensus + surprise % (NVDA Oct-2026 qtr: 2.68 vs 2.47, +8.5%); note this is **adjusted** EPS, the SEC number is GAAP.
 
-**Proposal-1:** Flat lines at P/E 5/10/15/… from **today's** TTM EPS, labeled on the price axis ("P/E 15"), toggle button. Simple, but wrong for old candles when earnings changed a lot.
-**Proposal-2:** Historical P/E bands: stepped lines that follow trailing EPS quarter by quarter (FAST Graphs style), so 2–3 years back shows the real multiple of that time. Toggle button, own color.
-**Proposal-3:** Left price axis labeled in P/E instead of price (same scale, label = price ÷ today's EPS).
-
-**Update 2026-12-04 (Luis):** Chosen: a **column beside the price axis**, based on **current** data only (no history). Built as v1 trial: `#pe` column, P/E = price ÷ trailing-12-month diluted EPS (SEC, last 4 quarters), labels at 5x/10x/15x…, badges for the current price and the crosshair; "loss" / "n/a" otherwise. Tested: NVDA 17.4x (137.46 ÷ 7.91), MSFT 23.7x (454.03 ÷ 19.16), RDW "loss", SPY "n/a", 0 console errors. **Waiting for Luis's verdict:** keep, adjust, or try another way. Known limit: EPS updates only when the 10-Q is filed (NVDA's latest available quarter ends 2026-07-26).
+**Proposal-1:** Nasdaq dates/results for the "E" markers (hover: EPS vs forecast, surprise %), next date in the header; P/E stays SEC GAAP. In-server scheduler saves `data/earnings.json`, refreshes daily, and re-fetches SEC EPS daily after each earnings date until the new quarter appears.
+**Proposal-2:** Proposal-1 + P/E switch: GAAP (SEC, official, lags) vs adjusted (Nasdaq, same day as the call).
+**Proposal-3:** SEC only: past "E" markers from 8-K dates, no upcoming date, no forecast.
 
 ## FEATURE-002: Add/search symbols in the app (opened 2026-12-04, Luis)
 
@@ -158,6 +157,17 @@
 ## FEATURE-006: Install the drawing plugin (opened 2026-12-04, Luis)
 **Situation:** Install the free drawing plugin correctly and test it; no drawing UI yet (Luis designs it later).
 **→ Solution (solved 2026-12-04):** `lightweight-charts-drawing` 0.11.2 (MIT, 0 runtime deps) vendored + license + its agent guide in `docs/vendor/`. `DrawingManager` on the candles; `/api/drawings?id=` GET/POST → gitignored `drawings/<id>.json` (UTC times, per symbol, shared by all timeframes); debounced save + `sendBeacon` on page close. Browser-tested: add by code, mouse placement (rectangle), select by click without opening the style panel, candle click still opens it, Delete, reload persistence, symbol switch isolation, timeframe switch keeps drawings, save on immediate reload, 0 console errors. Test drawings removed. Commit `8524008`.
+
+## FEATURE-009: P/E multiple scale beside the price (opened 2026-12-04, Luis)
+
+**Situation:** Luis wants to see, next to the price, which P/E multiple the stock trades at: levels at P/E 5, 10, 15, 20… (price = P/E × EPS). **Reference only**: it must not change candles, MAs or drawings. Data: SEC EDGAR `companyconcept/.../EarningsPerShareDiluted` (free, official, quarterly; tested: NVDA TTM EPS 7.91). Yahoo P/E needs a crumb and was rate-limited (429). Only US-listed companies have this; ETFs, FX, crypto show nothing.
+
+**Proposal-1:** Flat lines at P/E 5/10/15/… from **today's** TTM EPS, labeled on the price axis ("P/E 15"), toggle button. Simple, but wrong for old candles when earnings changed a lot.
+**Proposal-2:** Historical P/E bands: stepped lines that follow trailing EPS quarter by quarter (FAST Graphs style), so 2–3 years back shows the real multiple of that time. Toggle button, own color.
+**Proposal-3:** Left price axis labeled in P/E instead of price (same scale, label = price ÷ today's EPS).
+
+**Update 2026-12-04 (Luis):** Chosen: a **column beside the price axis**, based on **current** data only (no history). Built as v1 trial: `#pe` column, P/E = price ÷ trailing-12-month diluted EPS (SEC, last 4 quarters), labels at 5x/10x/15x…, badges for the current price and the crosshair; "loss" / "n/a" otherwise. Tested: NVDA 17.4x (137.46 ÷ 7.91), MSFT 23.7x (454.03 ÷ 19.16), RDW "loss", SPY "n/a", 0 console errors. **Waiting for Luis's verdict:** keep, adjust, or try another way. Known limit: EPS updates only when the 10-Q is filed (NVDA's latest available quarter ends 2026-07-26).
+**→ Solution (solved 2026-12-04):** v1 column kept (Luis: "that's perfect"). Commits `e3f5f72`, `be47971`.
 
 ## DOCS-001: Project memory for future sessions (opened 2026-12-04, Luis)
 **Situation:** Need ARCHITECTURE, todo list, learnings and AGENTS.md so any session understands the project.

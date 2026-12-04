@@ -27,10 +27,13 @@
 - Has "WTI OIL" (id 84114) live. No VIX.
 
 ### 2026-12-04 — Fundamentals (EPS / P/E)
+- Yahoo rate-limits per User-Agent: after the crumb attempts, a full Chrome UA got **429** on the chart API while the app's short UA (`Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)`) still got 200. Don't experiment with Yahoo endpoints using the app's UA.
 - Yahoo `ws/fundamentals-timeseries` returns empty series without a session; `v7/finance/quote` (trailingPE) answers 401 without a crumb, and `/v1/test/getcrumb` answered **429 Too Many Requests**. Don't build on it.
 - SEC EDGAR is free and official: `data.sec.gov/api/xbrl/companyconcept/CIK<10 digits>/us-gaap/EarningsPerShareDiluted.json`, header `User-Agent: <app> <contact email>` required. Ticker → CIK via `www.sec.gov/files/company_tickers.json` (10,348 tickers). Facts carry `start`/`end`/`fp` (Q1–Q3, FY); there is no Q4 fact → Q4 = FY − 9-month YTD. US filers only.
 - SEC answers **403** to a User-Agent with a GitHub noreply address (`…@users.noreply.github.com`) or no email; a normal email works. `pool.py` reads it from the local `git config user.email` so it stays out of the public repo.
 - Coverage of Luis's list: 10 stocks get EPS; RDW and NVTS are loss-making (negative TTM EPS); ETFs (SPY, QQQ, VOO), `.DE`, FX, crypto, indices have none.
+- Earnings dates: SEC `data.sec.gov/submissions/CIK<10>.json` → `filings.recent` with `form == "8-K"` and `"2.02" in items` = earnings release dates (official, past only). The 10-Q can come later than that 8-K (NVDA: 8-K 2026-11-17, 10-Q still missing on 2026-12-04).
+- Nasdaq (`api.nasdaq.com`, browser UA + `Accept: application/json`, no key): `/api/analyst/<sym>/earnings-date` (next date, only when the vendor has it), `/api/company/<sym>/earnings-surprise` (reported **adjusted** EPS on the day + consensus + surprise %), `/api/calendar/earnings?date=YYYY-MM-DD` (all companies that day, pre/after market, EPS forecast).
 - A quarter appears only once its 10-Q/10-K is filed (weeks after the earnings call): on 2026-12-04 NVDA's latest SEC quarter still ended 2026-07-26.
 
 ### 2026-12-04 — Others checked
