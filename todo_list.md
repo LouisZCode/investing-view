@@ -1,0 +1,124 @@
+# Investing View — open situations
+
+> Situations carry their opened date. Solved entries move to the bottom section with their solved date. This file doubles as the project's work log. Never delete a situation; preserve thinking evolution.
+
+## FEATURE-001: Drawing tools (opened 2026-12-04, Luis)
+
+**Situation:** The core reason for the project: TradingView Basic caps drawings at 30 per chart (Luis had 960). We need trendline, horizontal line, rectangle (minimum), unlimited, saved locally, editable like the MAs (click → color + thickness).
+
+**Proposal-1:** Use the MIT plugin `deepentropy/lightweight-charts-drawing` (86 TradingView-style tools, JSON export/import). Vendor it; store drawings per symbol in a local gitignored `drawings/` folder via a new `/api/drawings` route.
+**Proposal-2:** Write 3 minimal tools ourselves as series primitives (same technique as the session shading). Smaller and fully understood, but fewer tools.
+
+## FEATURE-002: Add/search symbols in the app (opened 2026-12-04, Luis)
+
+**Situation:** The watchlist is edited by hand in `watchlist.json`. Luis wants each person to add/search symbols in the UI later ("another day").
+
+**Proposal-1:** Search box using Yahoo's search endpoint → append to `watchlist.json` via a new POST route. Tradegate `live` ISIN still entered manually.
+**Proposal-2:** Same, plus auto-lookup of the ISIN for German listings.
+
+## FEATURE-003: Editable MA period (opened 2026-12-04, Agent)
+
+**Situation:** MA periods are fixed (SMA 50/200, EMA 20/50). Offered as an optional panel field; Luis didn't pick it yet.
+
+**Proposal-1:** Add a "Period" number field to the MA panel, saved in `settings.json`.
+
+## UI-001: Watchlist colors vs inverted candle colors (opened 2026-12-04, Agent)
+
+**Situation:** Luis's candles are up = red, down = green, but the watchlist Chg%/Ext still use green = up, red = down. Asked, not answered yet.
+
+**Proposal-1:** Watchlist colors follow `settings.json` candle colors.
+**Proposal-2:** Keep the standard watchlist colors (separate setting).
+
+## DATA-001: VIX only ~15 min delayed (opened 2026-12-04, Agent)
+
+**Situation:** No free real-time VIX source found (Yahoo `^VIX` ~15 min delayed).
+
+**Proposal-1:** Accept the delay (VIX moves slowly).
+**Proposal-2:** Paid feed later if needed.
+
+## DATA-002: WTI ~10 min delayed (opened 2026-12-04, Agent)
+
+**Situation:** Yahoo `CL=F` is ~10 min delayed. Lang & Schwarz has "WTI OIL" (id 84114) live, but as line data, not candles; it is also a different instrument (spot/CFD vs front future).
+
+**Proposal-1:** Add an `ls` live source in `pool.py` (like Tradegate) for the last price only.
+
+## DATA-003: Gap on German ETF intraday charts (opened 2026-12-04, Agent)
+
+**Situation:** On 1m/1h, Yahoo `.DE` candles are ~15 min delayed while the live Tradegate price starts a new candle → ~15 min hole of missing candles until Yahoo catches up.
+
+**Proposal-1:** Build the missing 1m candles from Tradegate ticks while the page is open.
+**Proposal-2:** Use L&S intraday line data to fill the gap.
+
+## DATA-004: Unofficial endpoints can break (opened 2026-12-04, Agent)
+
+**Situation:** Yahoo, Tradegate (and L&S) are website-internal endpoints. Any change breaks the app silently.
+
+**Proposal-1:** Health check in `python3 pool.py` (already prints a table) + a visible error badge in the UI per symbol.
+**Proposal-2:** Fallback source per market (e.g. Coinbase for crypto, Finnhub/Alpaca free tier for US stocks).
+
+## PERF-001: `data/` cache is write-only (opened 2026-12-04, Agent)
+
+**Situation:** `fetch_candles` writes `data/<id>_<tf>.json` but never reads it. Every chart switch refetches everything from Yahoo (1h = 2 years of bars).
+
+**Proposal-1:** Serve from cache when younger than N seconds (1m: 30 s, 1h: 5 min, 1W/1M: 1 h).
+**Proposal-2:** Incremental: load cache, fetch only the tail, merge.
+
+## OPS-001: Server must be started by hand (opened 2026-12-04, Agent)
+
+**Situation:** After a reboot the app is down until `python3 server.py` is run.
+
+**Proposal-1:** macOS LaunchAgent that starts it at login.
+
+## TEST-001: Post-market tag not verified live (opened 2026-12-04, Agent)
+
+**Situation:** Extended hours were built and tested during pre-market only. Post-market (22:00–02:00 CET) logic (`post` tag, Ext vs today's close, blue band) is untested with live data.
+
+**Proposal-1:** Check NVDA on 1m after 22:00 CET; record the result here.
+
+## LEGAL-001: No LICENSE file (opened 2026-12-04, Agent)
+
+**Situation:** The repo is public without a license, so others may view but not reuse the code. The vendored Lightweight Charts keeps its Apache 2.0 header.
+
+**Proposal-1:** Add MIT. **Proposal-2:** Leave as is (personal project).
+
+# Solved
+
+## RESEARCH-001: Can a self-built chart replace TradingView? (opened 2026-12-04, Luis)
+**Situation:** TradingView Basic now caps drawings at 30; Luis wants a minimal personal version with free (ideally real-time) data.
+**→ Solution (solved 2026-12-04):** Yes. Tested live: Binance/Coinbase/Yahoo without keys. Lightweight Charts (Apache 2.0) allowed for personal use; Advanced Charts is not. Drawing plugin `lightweight-charts-drawing` (MIT) found.
+
+## DATA-005: Data availability for the watchlist, especially European symbols (opened 2026-12-04, Luis)
+**Situation:** Check all 24 watchlist symbols, especially the German ETFs.
+**→ Solution (solved 2026-12-04):** 24/24 covered by Yahoo. Xetra/VIX ~15 min delayed, CL=F ~10 min; German ETFs real-time via Tradegate (and L&S). Only VIX has no free real-time source.
+
+## MVP-001: Minimal chart with the watchlist (opened 2026-12-04, Luis)
+**Situation:** "Super small MVP": data pool per symbol + basic chart.
+**→ Solution (solved 2026-12-04):** `pool.py` + `server.py` + `static/index.html`; watchlist with Last/Chg%/Ext, candles + volume, live last candle, Tradegate `RT` for German ETFs. Fixed Yahoo `range=max` → monthly bars. Commit `2ab2d9d`.
+
+## UI-002: Timeframes 1m / 1h / 1W / 1M (opened 2026-12-04, Luis)
+**Situation:** Luis uses exactly these four.
+**→ Solution (solved 2026-12-04):** Replaced 5m/15m/1D. Fixed Yahoo's duplicate "live" bar (grid snap intraday, MIN_STEP merge weekly/monthly). Verified 16 symbol×timeframe combos. Commit `2ab2d9d`.
+
+## DATA-006: Extended hours, real time (opened 2026-12-04, Luis)
+**Situation:** Watchlist showed yesterday's close while NVDA was moving in pre-market.
+**→ Solution (solved 2026-12-04):** Proposal-1: Last = live price + `pre`/`post` tag; 1m/1h include pre/post candles on solid shaded bands (series primitive); 1W/1M stay regular-only. Commit `2ab2d9d`.
+
+## UI-003: Chg% repeated Ext during pre-market (opened 2026-12-04, Luis)
+**Situation:** Chg% showed the same number as Ext.
+**→ Solution (solved 2026-12-04):** TradingView semantics: Chg% = regular-session day change; Ext = extended-hours move only, empty during regular hours. Verified: NVDA −0.76% / −7.16%. Commit `2ab2d9d`.
+
+## REPO-001: Public repo without the personal watchlist (opened 2026-12-04, Luis)
+**Situation:** First push contained Luis's 24 symbols.
+**→ Solution (solved 2026-12-04):** `watchlist.json` gitignored, `watchlist.example.json` (5 generic symbols) auto-copied on first run; commit rewritten, repo deleted and re-created (old SHA verified gone). https://github.com/LouisZCode/investing-view, commit `2ab2d9d`.
+
+## FEATURE-004: Moving averages (opened 2026-12-04, Luis)
+**Situation:** SMA and EMA, short + long term, toggle buttons.
+**→ Solution (solved 2026-12-04):** SMA 50/200 (on), EMA 20/50 (off), legend follows the crosshair, live last point. Values match an independent Python calculation to the cent. Commit `fac381f`.
+
+## FEATURE-005: Click to edit colors/thickness, auto-saved (opened 2026-12-04, Luis)
+**Situation:** Click candles → color; click MA line → color + thickness; save automatically.
+**→ Solution (solved 2026-12-04):** Settings panel via `hoveredSeries` click + legend labels; auto-saved (debounced) to local gitignored `settings.json` via `/api/settings`. Luis's settings: up red / down green, blue MAs. Verified edit → reload → persisted. Commit `6c2230f`.
+
+## DOCS-001: Project memory for future sessions (opened 2026-12-04, Luis)
+**Situation:** Need ARCHITECTURE, todo list, learnings and AGENTS.md so any session understands the project.
+**→ Solution (solved 2026-12-04):** `ARCHITECTURE.md` (system map + phase ledger), `todo_list.md` (this file), `LEARNINGS.md` (regrouped, dated), `AGENTS.md` (laws, preferences, decisions ledger), Manager + Context Masters installed with zero CMs + `cm-candidates.md`.

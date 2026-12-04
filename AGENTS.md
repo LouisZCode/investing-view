@@ -1,0 +1,61 @@
+# AGENTS.md — Investing View
+
+Rules for any agent working in this repo. Read these first, in this order:
+1. `ARCHITECTURE.md`: how the system is built and connected
+2. `todo_list.md`: open situations (dated) + Solved log = project progress
+3. `LEARNINGS.md`: traps and quirks already discovered (read before touching data sources)
+
+## Current goal (2026-12-04)
+A minimal, personal TradingView replacement with **no account limits**. Next milestone: **drawing tools** (FEATURE-001 in `todo_list.md`).
+
+## Project laws
+1. **No dependencies.** Backend = Python stdlib only. Frontend = one `static/index.html` + vendored Lightweight Charts. No npm, no build step, no CDN at runtime.
+2. **Personal files never reach git.** `watchlist.json`, `settings.json`, `data/` are gitignored. The repo ships only `watchlist.example.json` + defaults in code. Before every push: `git check-ignore watchlist.json settings.json`.
+3. **The repo is public.** No personal watchlist (the list itself), keys, or account data in tracked files. Single well-known tickers as test examples in docs are fine.
+4. **Personal use only.** Data comes from unofficial endpoints (Yahoo, Tradegate). Keep request rates gentle (quotes cached 10 s server-side). Never add a paid/licensed library that forbids personal use (TradingView Advanced Charts is NOT allowed).
+5. **TradingView semantics for the watchlist.** Chg% = regular-session day change; Ext = extended-hours move only, empty during regular hours. Don't "fix" this into a total change.
+6. **Settings are data, not code.** User-visible look (colors, thickness, on/off) goes into `DEFAULTS` + `settings.json` via the panel, never hard-coded per user.
+7. **Test in the browser before claiming done.** Restart the server (`kill $(lsof -ti :8765)`, then `python3 server.py`), load the page, check the console for errors, verify the feature. Numbers in reports must come from the running app or files, not memory.
+8. **Doc law.** A change that alters how the system works updates `ARCHITECTURE.md` in the same commit. A new trap/quirk goes to `LEARNINGS.md` (dated). A finished situation moves to Solved in `todo_list.md` with date + commit.
+9. **No CLAUDE.md with content.** Rules live here.
+
+## Owner preferences (Luis)
+- Candles: **up = red, down = green** (buys great companies when they fall). Stored in his local `settings.json`, not in defaults.
+- Moving averages in **blue** tones. SMA 50 / SMA 200 on by default.
+- Timeframes used: 1m, 1h, 1W, 1M.
+- Workflow: explain first, present numbered proposals, wait for approval; then implement, test, commit + push.
+
+## Decisions ledger (append-only)
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-04 | Build own chart instead of paying TradingView | Basic plan capped drawings at 30 (owner had 960) |
+| 2026-12-04 | Lightweight Charts v5.3.0 (Apache 2.0), vendored | Free for personal use; Advanced Charts forbids personal use |
+| 2026-12-04 | Yahoo for candles/quotes, Tradegate for real-time German ETFs | All 24 watchlist symbols covered free; Xetra on Yahoo is ~15 min delayed |
+| 2026-12-04 | Python stdlib server as CORS proxy | Browsers can't call Yahoo/Tradegate directly; zero install |
+| 2026-12-04 | Timeframes 1m / 1h / 1W / 1M only | Owner's actual usage |
+| 2026-12-04 | Extended hours = Proposal-1: live price + pre/post tag, shaded pre/post candles on 1m/1h only | Owner choice |
+| 2026-12-04 | Watchlist moved to gitignored `watchlist.json`; first commit rewritten and repo re-created | Owner's list must not be public |
+| 2026-12-04 | MAs: SMA 50/200 + EMA 20/50, toggle buttons | Short + long term per type |
+| 2026-12-04 | Look saved in local `settings.json` (not browser storage) | Survives browser changes; per-person like the watchlist |
+| 2026-12-04 | Manager + Context Masters installed with **zero** CMs | Project young (3 files, 1 session); CMs are earned, not planned |
+
+## Manager & Context Masters organization (installed 2026-12-04)
+
+One Manager (the session agent) talks to the owner. Context Masters (CMs) are small, isolated specialists in `.pi/agents/`. Knowledge lives in files, never sessions.
+
+### Roster
+| CM | Domain | Knowledge area | Model |
+|---|---|---|---|
+| *(none yet)* | | | |
+
+Ladder: work is done at Manager level until a domain earns a CM (≥2 triggers in `cm-candidates.md`). First candidate: **data sources** (`pool.py`).
+
+### Laws
+1. **CM-first**: before editing files in a CM's domain, spawn that CM's brain first; implement inside its checklist; declare deviations in one line. Exempt: read-only work, typo fixes, doc/git upkeep, test runs.
+2. **Isolation**: every CM carries `isolated: true` + `model: zai-coding-cn/glm-5.3-flash` (overrides are owner-decided, recorded here).
+3. **Verification**: a CM's report is a claim; the Manager checks the files.
+4. **Use + evaluate**: the Manager delegates domain work to CMs and periodically tasks each CM to audit its own domain (does the knowledge area match reality? are the learnings current?).
+5. **New-area radar**: recurring work outside every CM's domain gets logged in `cm-candidates.md`; ≥2 triggers → promotion proposal to the owner at task end.
+6. **Naming**: "Context Masters", never "Masters".
+
+Full pattern: the `manager-and-context-master-organization` skill (user scope).

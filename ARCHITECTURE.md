@@ -1,0 +1,206 @@
+# ARCHITECTURE — Investing View
+
+> Read this first in any new session. Status/backlog: `todo_list.md`. Discoveries & decisions: `LEARNINGS.md`.
+> Last updated: 2026-12-04.
+
+## 1. What it is
+
+A personal, minimal TradingView-style chart viewer that runs on your own machine:
+watchlist + candlestick chart + moving averages + extended hours, fed by **free** data,
+with **no account limits**. One Python process, one HTML page, no build step, no dependencies.
+
+```
+python3 server.py   →   http://localhost:8765
+```
+
+## 2. Big picture
+
+```mermaid
+flowchart LR
+    subgraph Browser["Browser: static/index.html"]
+        UI["Watchlist + Chart UI"]
+        LWC["Lightweight Charts v5.3.0<br/>(vendored, Apache 2.0)"]
+    end
+    subgraph Server["server.py (Python stdlib, :8765)"]
+        API["HTTP handler<br/>/api/*  +  static files"]
+        POOL["pool.py<br/>fetch + normalize"]
+    end
+    subgraph Local["Local files (gitignored)"]
+        WL["watchlist.json"]
+        ST["settings.json"]
+        DATA["data/*.json"]
+    end
+    subgraph Ext["Free data sources (unofficial)"]
+        Y["Yahoo Finance<br/>chart API"]
+        TG["Tradegate<br/>refresh.php"]
+    end
+
+    UI -- "GET /api/symbols, /api/candles, /api/quotes" --> API
+    UI -- "GET/POST /api/settings" --> API
+    API --> POOL
+    POOL -- "candles + quotes + pre/post" --> Y
+    POOL -- "real-time last price (ISIN)" --> TG
+    POOL --> WL
+    POOL -- "writes (not read yet)" --> DATA
+    API --> ST
+    UI --> LWC
+```
+
+**Why a server at all?** Browsers block direct calls to Yahoo/Tradegate (CORS). `server.py` is a thin local proxy that also serves the page.
+
+## 3. Files
+
+| File | Tracked in git | Role |
+|---|---|---|
+| `server.py` | ✅ | HTTP server: static files + `/api/*` routes. Reads/writes `settings.json` (atomic write-then-rename). |
+| `pool.py` | ✅ | All data logic: Yahoo + Tradegate fetchers, bar normalization, session tagging, quote math. `python3 pool.py` = CLI smoke test. |
+| `static/index.html` | ✅ | The whole frontend (HTML + CSS + JS in one file). |
+| `static/vendor/lightweight-charts-5.3.0.js` | ✅ | Chart engine, vendored (no CDN at runtime). |
+| `watchlist.example.json` | ✅ | Starter watchlist (5 generic symbols). Copied to `watchlist.json` on first run. |
+| `watchlist.json` | ❌ personal | **Your** symbols + their data sources. |
+| `settings.json` | ❌ personal | **Your** chart look (candle colors, MA color/thickness/on-off). Auto-saved by the UI. |
+| `data/` | ❌ cache | Last fetched candles per `<id>_<tf>.json`. Currently write-only (see `todo_list.md` PERF-001). |
+| `README.md` | ✅ | User-facing: how to run, watchlist format. |
+| `ARCHITECTURE.md` / `todo_list.md` / `LEARNINGS.md` | ✅ | Project memory: how it works / what's next / what we learned. |
+
+## 4. HTTP API (`server.py`)
+
+| Method | Path | Returns | Notes |
+|---|---|---|---|
+| GET | `/` , `/vendor/*` | static files from `static/` | |
+| GET | `/api/symbols` | watchlist array | creates `watchlist.json` from the example if missing |
+| GET | `/api/candles?id=<id>&tf=<1m\|1h\|1W\|1M>` | `{id, tf, source, ticker, tz, fetched, bars[]}` | always a fresh Yahoo fetch; also written to `data/` |
+| GET | `/api/quotes` | array of quotes, one per watchlist symbol | 8 parallel fetches, **cached 10 s** server-side |
+| GET | `/api/settings` | `settings.json` content or `{}` | |
+| POST | `/api/settings` | `{ok:true}` | body = full settings object; must be a JSON object |
+
+## 5. Data model
+
+### Watchlist entry (`watchlist.json`)
+```json
+{"id": "EXS1", "name": "iShares Core DAX UCITS (Xetra)", "group": "de-etf",
+ "yahoo": "EXS1.DE", "decimals": 2, "live": {"source": "tradegate", "isin": "DE0005933931"}}
+```
+`yahoo` = ticker for candles + quotes. `live` (optional) = real-time price override.
+
+### Bar (from `/api/candles`)
+```json
+{"time": 1796396400, "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 0, "s": "pre"}
+```
+- `time` = UTC seconds, bar **start**. The frontend adds `TZ_SHIFT` so the axis shows local time.
+- `s` = `"pre"` / `"post"` only on 1m/1h extended-hours bars (absent = regular session).
+
+### Quote (from `/api/quotes`)
+| Field | Meaning |
+|---|---|
+| `last` | live price; during pre/post = the extended-hours price |
+| `reg` | latest regular-session price (used for 1W/1M candles) |
+| `session` | `"pre"` / `"post"` / `null` |
+| `chg` | regular-session day change % (TradingView semantics, see §7) |
+| `ext`, `ext_chg` | extended-hours price / % vs the regular close; `null` during regular hours |
+| `src` | `"yahoo"` or `"tradegate"` |
+| `time` | UTC seconds of `last` |
+
+### Settings (`settings.json`)
+```json
+{"candles": {"up": "#ef5350", "down": "#26a69a"},
+ "mas": {"sma50": {"on": true, "color": "#42a5f5", "width": 2}, "sma200": {...}, "ema20": {...}, "ema50": {...}}}
+```
+Defaults live in `index.html` (`DEFAULTS`); the file only overrides. Missing keys fall back to defaults.
+
+## 6. Backend flow (`pool.py`)
+
+### Timeframes
+| UI | Yahoo interval | Range | Pre/post bars |
+|---|---|---|---|
+| 1m | `1m` | `7d` (Yahoo max) | ✅ |
+| 1h | `60m` | 729 days back (Yahoo max 730) | ✅ |
+| 1W | `1wk` | `period1=0` (all) | ❌ |
+| 1M | `1mo` | `period1=0` (all) | ❌ |
+
+`range=max` is **never** used: Yahoo silently returns monthly bars for it.
+
+### `fetch_candles(sym, tf)`
+1. Yahoo chart call (`includePrePost=true` on 1m/1h).
+2. Drop bars with null OHLC.
+3. **Merge Yahoo's extra "live" bar** (stamped with the current time, duplicates the current period):
+   - 1m/1h: real bars start on `ALIGN` boundaries (60 s / 1800 s). An off-boundary bar within one `STEP` of the previous bar is merged into it; otherwise snapped to the boundary.
+   - 1W/1M: a gap shorter than `MIN_STEP` (6 d / 27 d) = duplicate → merged.
+4. Tag each 1m/1h bar with session `s` via `_session_classifier(meta)` using `meta.tradingPeriods`.
+5. Write `data/<id>_<tf>.json`, return.
+
+### `fetch_quote(sym)` (per symbol, every ≤10 s via `fetch_all_quotes`)
+1. Yahoo `1m`, `range=1d`, `includePrePost=true`.
+2. `reg = regularMarketPrice`, `chg = reg / chartPreviousClose − 1`.
+3. If the latest 1m bar is in a pre/post span → `last = ext = that close`, `session`, `ext_chg = ext / reg − 1`.
+4. If `live.source == "tradegate"` → override `last`, `chg`, `reg` with Tradegate's real-time values.
+
+## 7. Frontend flow (`static/index.html`)
+
+```
+startup:  GET /api/settings → mergeSettings → applySettings
+          GET /api/symbols  → renderWatchlist
+          select(lastSymbol, lastTf)                      (remembered in localStorage)
+loops:    every 10 s  pollQuotes → renderWatchlist + applyLive
+          every 60 s  loadCandles(false)  (1m/1h only: re-sync with Yahoo, keeps the view)
+```
+
+**Chart layers** (bottom → top): session shading primitive → candles → volume histogram (own scale, bottom 18%) → 4 MA line series. Legend (HTML overlay, top-left) and settings panel (HTML overlay).
+
+**Key functions**
+| Function | Does |
+|---|---|
+| `select(id, tf)` | switch symbol/timeframe, set price precision, `loadCandles(true)` |
+| `loadCandles(fit)` | fetch bars → `bars` (global) → shading, candles, volume, `setMAs()`, `applyLive()` |
+| `applyLive()` | push the latest quote into the chart: update the last bar or start a new one (1m/1h use `q.last` incl. ext; 1W/1M use `q.reg`). A session change on 1h starts a bar on the half hour. Then `updateLastMA()`. |
+| `setMAs()` / `maAt()` / `updateLastMA()` | SMA = rolling sum; EMA = SMA seed + `k = 2/(p+1)`; the last point is recomputed on every live tick |
+| `shading` (series primitive) | paints one solid band per run of pre/post bars (orange = pre, blue = post) |
+| `renderWatchlist()` | Last (+ `pre`/`post` tag), Chg%, Ext; `RT` badge for Tradegate symbols |
+| `openPanel(target)` | settings popover for `"candles"` or an MA id; every change → apply + `saveSettings()` (debounced 300 ms POST) |
+| `chart.subscribeClick` | `param.hoveredSeries` → candles or MA → `openPanel`; empty space → close |
+
+**Watchlist semantics (TradingView-style)**
+| Market phase | Last | Chg% | Ext |
+|---|---|---|---|
+| Pre-market | pre price + `pre` tag | yesterday's session change | pre move vs yesterday's close |
+| Regular | live price | today's live change | empty |
+| Post-market | post price + `post` tag | today's final change | post move vs today's close |
+
+## 8. Data sources & freshness
+
+| Market | Source | Freshness |
+|---|---|---|
+| US stocks/ETFs (incl. pre/post) | Yahoo | ≈ live (0–1 min) |
+| FX, crypto | Yahoo | ≈ live |
+| German ETFs with `live` | Tradegate (price) + Yahoo `.DE` (candles) | price real-time; candles ~15 min delayed |
+| `^VIX` | Yahoo | ~15 min delayed (no free real-time found) |
+| `CL=F` (WTI) | Yahoo | ~10 min delayed |
+
+All sources are **unofficial website endpoints**, personal use only, no API keys. They can change without notice → first place to look when something breaks.
+
+## 9. How to extend
+
+| Want to… | Touch |
+|---|---|
+| Add a data source | `pool.py`: new `_<source>()` fetcher + a `live.source` branch in `fetch_quote` |
+| Add a timeframe | `pool.py` `TIMEFRAMES` (+ `ALIGN`/`STEP` or `MIN_STEP`) and `TFS` in `index.html` |
+| Add an indicator | `index.html`: entry in `MAS` + `DEFAULTS.mas`; reuse `setMAs`/`applyMA` pattern |
+| Add a user setting | `DEFAULTS` + `mergeSettings` + a row in `openPanel` → auto-saved |
+| Add an API route | `server.py` `do_GET` / `do_POST` |
+
+## 10. Operations
+
+- Start: `python3 server.py` (port via `PORT=…`). Logs to stdout.
+- Restart: `kill $(lsof -ti :8765)` then start again (`pkill -f` misses Homebrew Python, see LEARNINGS).
+- Reset look: delete `settings.json`. Reset watchlist: delete `watchlist.json` (re-created from example).
+- Smoke test data layer: `python3 pool.py`.
+- Repo: https://github.com/LouisZCode/investing-view (public; personal files are gitignored).
+
+## 11. Phase ledger (append-only)
+
+| Date | Phase | Commit | What changed in the architecture |
+|---|---|---|---|
+| 2026-12-04 | MVP | `2ab2d9d` | `pool.py` (Yahoo + Tradegate) → `server.py` proxy → `index.html` with Lightweight Charts; watchlist + candles + volume; timeframes 1m/1h/1W/1M; Yahoo live-bar merging; extended hours (session tags, shading primitive, `pre`/`post` quotes); personal `watchlist.json` |
+| 2026-12-04 | Moving averages | `fac381f` | 4 line series (SMA 50/200, EMA 20/50) computed in the browser; legend overlay; toggle buttons |
+| 2026-12-04 | Settings | `6c2230f` | `/api/settings` GET/POST + local `settings.json`; click-to-edit panel via `hoveredSeries`; `DEFAULTS` + `mergeSettings` pattern |
+| 2026-12-04 | Project memory | (this commit) | `AGENTS.md`, `ARCHITECTURE.md`, `todo_list.md`, regrouped `LEARNINGS.md`, `cm-candidates.md`; Manager + Context Masters with zero CMs |
