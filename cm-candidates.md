@@ -11,3 +11,4 @@
 | 2026-12-04 | data sources | — | **Proposed → declined (owner)** | Owner: "not now"; re-propose on a NEW trigger (e.g. next data task: L&S WTI, data/ cache) |
 | 2026-12-04 | chart UI | `static/index.html` | Rule-heavy | Lightweight Charts specifics: series primitives for shading, `hoveredSeries` click detection, TZ shift |
 | 2026-12-04 | drawings | `static/index.html`, `docs/vendor/lightweight-charts-drawing/` | Rule-heavy | Plugin rules: point models per tool, style replaces defaults, change-event guard, UTC shift, `lwcd:` click routing. Watch when the UX work starts |
+| 2026-12-04 | fundamentals (EPS, P/E) | — (future `pool.py` / new module) | Rule-heavy | SEC EDGAR: User-Agent with contact required, Q4 = FY − Q1..Q3, splits, US-only. Watch when FEATURE-009 starts |

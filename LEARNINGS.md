@@ -26,6 +26,10 @@
 - Chart: `ls-tc.de/_rpc/json/instrument/chart/dataForInstrument?instrumentId=<id>` = real-time **line** data (no OHLC), history since 2011. Intraday timestamps are shifted +1 h (local time stored as UTC).
 - Has "WTI OIL" (id 84114) live. No VIX.
 
+### 2026-12-04 — Fundamentals (EPS / P/E)
+- Yahoo `ws/fundamentals-timeseries` returns empty series without a session; `v7/finance/quote` (trailingPE) answers 401 without a crumb, and `/v1/test/getcrumb` answered **429 Too Many Requests**. Don't build on it.
+- SEC EDGAR is free and official: `data.sec.gov/api/xbrl/companyconcept/CIK<10 digits>/us-gaap/EarningsPerShareDiluted.json`, header `User-Agent: <app> <contact email>` required. Ticker → CIK via `www.sec.gov/files/company_tickers.json` (10,348 tickers). Facts carry `start`/`end`/`fp` (Q1–Q3, FY); there is no Q4 fact → Q4 = FY − 9-month YTD. US filers only.
+
 ### 2026-12-04 — Others checked
 - Binance (`api.binance.com/api/v3/klines`, `wss://stream.binance.com:9443/ws/<pair>@kline_1m`) and Coinbase (`api.exchange.coinbase.com/products/BTC-USD/candles`) work without keys. Binance has USDT pairs, not USD.
 - No free real-time VIX found. Alpaca (IEX only) / Finnhub free tiers = real-time US stocks with keys; Twelve Data streaming is paid.

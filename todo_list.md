@@ -11,6 +11,38 @@
 
 **Update 2026-12-04:** Proposal-1 chosen; the **engine** is installed and tested (see Solved FEATURE-006). Still open: the drawing **UX**. Luis has his own ideas about how the drawings should work. Wait for them before building any toolbar or style panel. Then test "each one of the drawings" he uses.
 
+**Update 2026-12-04 (Luis):** A manual toolbar is not the priority. The chart is mainly the **base canvas for another LLM** (his finance/investment agent) that draws on it automatically. See FEATURE-007, INTEG-001, FEATURE-008.
+
+## FEATURE-007: LLM-drawn buy zones from discount levels (opened 2026-12-04, Luis)
+
+**Situation:** Luis's finance LLM should, per symbol: (1) take the price over a chosen window (last 2–3 years), (2) compute discount levels from the high of that window (e.g. −10%, −25%, −50%), (3) draw them as price lines plus colored areas: **correct area to buy** vs **incorrect area to buy**. Fully automated, no manual drawing. Luis will provide his exact calculations (open input).
+
+**Proposal-1:** The LLM writes plain drawings (`horizontal-line` + `rectangle`) into `drawings/<id>.json` in the plugin format, tagged `group: "llm-zones"` so they can be replaced in one go without touching Luis's own drawings.
+**Proposal-2:** A small "zones" spec per symbol (`zones/<id>.json`: window, levels, colors); the app computes and paints the zones itself. The LLM only edits the spec, so the math lives in one tested place.
+
+## INTEG-001: Access from other folders / other agents (opened 2026-12-04, Luis)
+
+**Situation:** The finance LLM works in another folder on this Mac. It needs to read prices and write drawings/zones/trades here.
+
+**Proposal-1:** HTTP API (server already running): `/api/candles`, `/api/drawings` exist; add the missing write routes. The other agent uses `curl`. Needs the server up (see OPS-001).
+**Proposal-2:** A CLI `iv` (e.g. `iv candles NVDA 1W`, `iv zones set NVDA …`, `iv trade add …`) that reads/writes the same files, so no server is needed. Documented in this repo's `AGENTS.md` for the other agent.
+**Proposal-3:** Both (the CLI calls `pool.py` directly; the browser uses the API).
+
+## FEATURE-008: Trade markers, position size and PnL (opened 2026-12-04, Luis)
+
+**Situation:** Mark exactly when/where Luis bought or sold, to see how he is doing: per trade the date, price, quantity, amount, **% of the portfolio at that moment**, and **PnL** (per trade + running, realized/unrealized).
+
+**Proposal-1:** Local gitignored `trades.json` (one list, all symbols: date, symbol, side, qty, price, fees, portfolio value at that time). The chart shows buy/sell arrows (Lightweight Charts series markers) with a tooltip; a small panel shows position, average cost and PnL.
+**Proposal-2:** Same, but imported from the broker's CSV export instead of entered by hand / by the LLM.
+
+## FEATURE-009: P/E multiple scale beside the price (opened 2026-12-04, Luis)
+
+**Situation:** Luis wants to see, next to the price, which P/E multiple the stock trades at: levels at P/E 5, 10, 15, 20… (price = P/E × EPS). **Reference only**: it must not change candles, MAs or drawings. Data: SEC EDGAR `companyconcept/.../EarningsPerShareDiluted` (free, official, quarterly; tested: NVDA TTM EPS 7.91). Yahoo P/E needs a crumb and was rate-limited (429). Only US-listed companies have this; ETFs, FX, crypto show nothing.
+
+**Proposal-1:** Flat lines at P/E 5/10/15/… from **today's** TTM EPS, labeled on the price axis ("P/E 15"), toggle button. Simple, but wrong for old candles when earnings changed a lot.
+**Proposal-2:** Historical P/E bands: stepped lines that follow trailing EPS quarter by quarter (FAST Graphs style), so 2–3 years back shows the real multiple of that time. Toggle button, own color.
+**Proposal-3:** Left price axis labeled in P/E instead of price (same scale, label = price ÷ today's EPS).
+
 ## FEATURE-002: Add/search symbols in the app (opened 2026-12-04, Luis)
 
 **Situation:** The watchlist is edited by hand in `watchlist.json`. Luis wants each person to add/search symbols in the UI later ("another day").
