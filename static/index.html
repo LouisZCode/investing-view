@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>investingview</title>
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#0f0f0f; --panel:#161616; --line:#2a2a2a; --text:#d1d4dc; --dim:#787b86;
+          --up:#26a69a; --down:#ef5350; --accent:#2962ff; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
+               font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  #app { display:grid; grid-template-columns: 1fr 340px; grid-template-rows: 40px 1fr; height:100vh; }
+  #top { grid-column:1 / 2; display:flex; align-items:center; gap:12px; padding:0 12px;
+         border-bottom:1px solid var(--line); }
+  #title b { font-size:14px; } #title span { color:var(--dim); margin-left:6px; }
+  #tfs button { background:none; border:0; color:var(--dim); padding:4px 8px; cursor:pointer; border-radius:4px; }
+  #tfs button.on, #tfs button:hover { color:var(--text); background:#2a2e39; }
+  #status { margin-left:auto; color:var(--dim); font-size:11px; }
+  #chart { grid-column:1 / 2; grid-row:2; position:relative; }
+  #side { grid-column:2; grid-row:1 / 3; border-left:1px solid var(--line); background:var(--panel); overflow-y:auto; }
+  #side h3 { margin:0; padding:12px; font-size:13px; font-weight:600; border-bottom:1px solid var(--line); }
+  table { width:100%; border-collapse:collapse; }
+  th { color:var(--dim); font-weight:400; text-align:right; padding:6px 10px; font-size:11px; position:sticky; top:0; background:var(--panel); }
+  th:first-child, td:first-child { text-align:left; }
+  td { padding:7px 10px; text-align:right; font-variant-numeric: tabular-nums; white-space:nowrap; }
+  tr.row { cursor:pointer; } tr.row:hover { background:#1f1f1f; }
+  tr.row.sel { background:#1e222d; outline:1px solid #434651; outline-offset:-1px; }
+  .up { color:var(--up); } .down { color:var(--down); } .dim { color:var(--dim); }
+  .rt { color:#f7a600; font-size:9px; vertical-align:super; margin-left:2px; }
+  .tag { font-size:9px; padding:0 3px; border-radius:3px; margin-right:4px; vertical-align:1px; }
+  .tag.pre { color:#ffa726; background:#ffa72622; } .tag.post { color:#5b8cff; background:#2962ff2e; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="top">
+    <div id="title"><b id="sym">—</b><span id="name"></span></div>
+    <div id="tfs"></div>
+    <div id="status">loading…</div>
+  </div>
+  <div id="chart"></div>
+  <div id="side">
+    <h3>Watchlist</h3>
+    <table>
+      <thead><tr><th>Symbol</th><th>Last</th><th>Chg%</th><th>Ext</th></tr></thead>
+      <tbody id="wl"></tbody>
+    </table>
+  </div>
+</div>
+
+<script src="/vendor/lightweight-charts-5.3.0.js"></script>
+<script>
+const TFS = { "1m": 60, "1h": 3600, "1W": 604800, "1M": 2592000 };
+const TZ_SHIFT = -new Date().getTimezoneOffset() * 60;   // show times in local time (CET)
+const LWC = LightweightCharts;
+
+let symbols = [], quotes = {};
+let state = { id: localStorage.getItem("iv.sym") || "SPY", tf: localStorage.getItem("iv.tf") || "1h" };
+let lastBar = null;
+
+// ---------- chart
+const chart = LWC.createChart(document.getElementById("chart"), {
+  autoSize: true,
+  layout: { background: { color: "#0f0f0f" }, textColor: "#d1d4dc" },
+  grid: { vertLines: { color: "#1c1c1c" }, horzLines: { color: "#1c1c1c" } },
+  rightPriceScale: { borderColor: "#2a2a2a" },
+  timeScale: { borderColor: "#2a2a2a", timeVisible: true, secondsVisible: false, rightOffset: 8 },
+  crosshair: { mode: LWC.CrosshairMode.Normal },
+});
+const candles = chart.addSeries(LWC.CandlestickSeries, {
+  upColor: "#26a69a", downColor: "#ef5350", borderVisible: false,
+  wickUpColor: "#26a69a", wickDownColor: "#ef5350",
+});
+const volume = chart.addSeries(LWC.HistogramSeries, { priceScaleId: "", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
+volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
+
+// pre/post-market background: series primitive painting one solid band per run of pre/post bars
+const SESSION_BG = { pre: "rgba(255,167,38,0.07)", post: "rgba(41,98,255,0.09)" };
+const shading = {
+  bars: [],
+  attached({ requestUpdate }) { this.requestUpdate = requestUpdate; },
+  updateAllViews() {},
+  paneViews() { return [this.view ||= { zOrder: () => "bottom", renderer: () => ({ draw: t => this.draw(t) }) }]; },
+  draw(target) {
+    const ts = chart.timeScale(), r = ts.getVisibleLogicalRange(), bars = this.bars;
+    if (!r || bars.length < 2) return;
+    const from = Math.max(0, Math.floor(r.from) - 1), to = Math.min(bars.length - 1, Math.ceil(r.to) + 1);
+    const half = (ts.logicalToCoordinate(1) - ts.logicalToCoordinate(0)) / 2;
+    target.useBitmapCoordinateSpace(({ context: ctx, horizontalPixelRatio: hr, bitmapSize }) => {
+      for (let i = from; i <= to; i++) {
+        const s = bars[i].s; if (!s) continue;
+        let j = i; while (j < to && bars[j + 1].s === s) j++;
+        const x1 = ts.logicalToCoordinate(i) - half, x2 = ts.logicalToCoordinate(j) + half;
+        ctx.fillStyle = SESSION_BG[s];
+        ctx.fillRect(Math.round(x1 * hr), 0, Math.round((x2 - x1) * hr), bitmapSize.height);
+        i = j;
+      }
+    });
+  },
+  set(bars) { this.bars = bars; this.requestUpdate?.(); },
+};
+candles.attachPrimitive(shading);
+
+// ---------- helpers
+const sym = id => symbols.find(s => s.id === id);
+const fmt = (v, d) => v == null ? "" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = v => v == null ? "" : (v >= 0 ? "+" : "") + v.toFixed(2) + "%";
+const cls = v => v == null ? "dim" : v >= 0 ? "up" : "down";
+const status = t => document.getElementById("status").textContent = t;
+
+// ---------- watchlist
+function renderWatchlist() {
+  document.getElementById("wl").innerHTML = symbols.map(s => {
+    const q = quotes[s.id] || {};
+    return `<tr class="row ${s.id === state.id ? "sel" : ""}" data-id="${s.id}" title="${s.name} · ${q.src || ""}">
+      <td><b>${s.id}</b>${q.src === "tradegate" ? '<span class="rt">RT</span>' : ""}</td>
+      <td>${q.session ? `<span class="tag ${q.session}">${q.session}</span>` : ""}${fmt(q.last, s.decimals)}</td>
+      <td class="${cls(q.chg)}">${pct(q.chg)}</td>
+      <td class="${cls(q.ext_chg)}">${pct(q.ext_chg)}</td></tr>`;
+  }).join("");
+}
+document.getElementById("wl").addEventListener("click", e => {
+  const tr = e.target.closest("tr.row"); if (tr) select(tr.dataset.id, state.tf);
+});
+
+// ---------- timeframe buttons
+document.getElementById("tfs").innerHTML = Object.keys(TFS).map(t => `<button data-tf="${t}">${t}</button>`).join("");
+document.getElementById("tfs").addEventListener("click", e => { if (e.target.dataset.tf) select(state.id, e.target.dataset.tf); });
+
+// ---------- load a symbol
+async function select(id, tf) {
+  state = { id, tf }; localStorage.setItem("iv.sym", id); localStorage.setItem("iv.tf", tf);
+  const s = sym(id);
+  document.getElementById("sym").textContent = id;
+  document.getElementById("name").textContent = s.name;
+  document.querySelectorAll("#tfs button").forEach(b => b.classList.toggle("on", b.dataset.tf === tf));
+  renderWatchlist();
+  status(`loading ${id} ${tf}…`);
+  candles.applyOptions({ priceFormat: { type: "price", precision: s.decimals, minMove: 10 ** -s.decimals } });
+  await loadCandles(true);
+}
+
+// fit=true: jump to the latest bars (symbol/timeframe switch); false: silent refresh, keep the view
+async function loadCandles(fit) {
+  const { id, tf } = state;
+  const res = await fetch(`/api/candles?id=${id}&tf=${tf}`).then(r => r.json());
+  if (res.error || state.id !== id || state.tf !== tf) { if (res.error) status("error: " + res.error); return; }
+  const bars = res.bars.map(b => ({ ...b, time: b.time + TZ_SHIFT }));
+  shading.set(bars);
+  candles.setData(bars);
+  volume.setData(bars.map(b => ({ time: b.time, value: b.volume, color: b.close >= b.open ? "#26a69a55" : "#ef535055" })));
+  lastBar = bars[bars.length - 1] || null;
+  if (fit) chart.timeScale().setVisibleLogicalRange({ from: bars.length - 150, to: bars.length + 8 });
+  const ext = bars.some(b => b.s) ? " · pre/post shaded" : "";
+  status(`${bars.length} bars · ${res.source} ${res.ticker}${ext}`);
+  applyLive();
+}
+
+// ---------- live: push latest quote into the last candle
+function applyLive() {
+  const q = quotes[state.id];
+  if (!q || q.last == null || !lastBar || !q.time) return;
+  const t = q.time + TZ_SHIFT, step = TFS[state.tf], intraday = step < 86400;
+  if (t < lastBar.time) return;                                   // quote older than chart
+  // 1m/1h show pre/post candles -> live ext price; 1W/1M are regular-session candles
+  const price = intraday ? q.last : (q.reg ?? q.last);
+  if (intraday) {
+    const s = q.session || undefined;
+    // US 1h: pre bars start on :00, regular on :30 -> a session change starts a new bar on the half hour
+    const start = (s || "reg") !== (lastBar.s || "reg")
+      ? t - (t % Math.min(step, 1800))
+      : lastBar.time + Math.floor((t - lastBar.time) / step) * step;
+    if (start > lastBar.time) {
+      lastBar = { time: start, open: price, high: price, low: price, close: price, volume: 0, ...(s && { s }) };
+      shading.bars.push(lastBar); shading.requestUpdate?.();
+      candles.update(lastBar);
+      return;
+    }
+  }
+  lastBar = { ...lastBar, close: price, high: Math.max(lastBar.high, price), low: Math.min(lastBar.low, price) };
+  shading.bars[shading.bars.length - 1] = lastBar;
+  candles.update(lastBar);
+}
+
+async function pollQuotes() {
+  try {
+    const list = await fetch("/api/quotes").then(r => r.json());
+    list.forEach(q => { if (!q.error) quotes[q.id] = q; });
+    renderWatchlist(); applyLive();
+    document.title = `${state.id} ${fmt(quotes[state.id]?.last, sym(state.id).decimals)} · investingview`;
+  } catch (e) { status("quotes error: " + e.message); }
+}
+
+(async () => {
+  symbols = await fetch("/api/symbols").then(r => r.json());
+  if (!sym(state.id)) state.id = symbols[0].id;
+  renderWatchlist();
+  await select(state.id, TFS[state.tf] ? state.tf : "1h");
+  pollQuotes(); setInterval(pollQuotes, 10000);
+  // intraday: re-sync candles from Yahoo every minute (fixes live-built bars, fills gaps)
+  setInterval(() => { if (TFS[state.tf] < 86400) loadCandles(false); }, 60000);
+})();
+</script>
+</body>
+</html>

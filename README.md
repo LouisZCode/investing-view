@@ -1,0 +1,44 @@
+# Investing View
+
+Minimal personal chart viewer: your watchlist + candles, free data, no account limits.
+
+## Run
+    python3 server.py          # then open http://localhost:8765
+
+On first start, `watchlist.json` is created from `watchlist.example.json`. Edit it to make the watchlist yours (it is gitignored, so your list stays on your machine), then reload the page.
+
+Timeframes: **1m** (7 days) · **1h** (2 years) · **1W** · **1M** (full history).
+
+Extended hours (US stocks/ETFs): watchlist **Last** = live price with a `pre`/`post` tag, **Chg%** = regular-session day change (TradingView-style: pre-market shows yesterday's, regular shows today's live, post keeps today's final), **Ext** = extended-hours move vs the regular close, empty during regular hours. 1m/1h charts include pre/post candles on shaded bands (orange = pre, blue = post); 1W/1M stay regular-session only.
+
+No dependencies (Python stdlib + vendored TradingView Lightweight Charts v5.3.0, Apache 2.0).
+
+## Your watchlist (`watchlist.json`)
+One entry per symbol, shown in this order:
+
+```json
+{"id": "AAPL", "name": "Apple", "group": "us-stock", "yahoo": "AAPL", "decimals": 2}
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Short label shown in the watchlist |
+| `name` | Full name (header + tooltip) |
+| `group` | Free text, for your own grouping |
+| `yahoo` | Yahoo Finance ticker, e.g. `AAPL`, `^VIX`, `CL=F` (WTI), `EURUSD=X`, `BTC-USD`, `EXS1.DE` (Xetra) |
+| `decimals` | Price decimals (FX: 5) |
+| `live` *(optional)* | Real-time override for German-listed ETFs/stocks: `{"source": "tradegate", "isin": "<ISIN>"}` |
+
+## Files
+| File | What |
+|---|---|
+| `watchlist.example.json` | Starter watchlist (copied to `watchlist.json` on first run) |
+| `watchlist.json` | **Your** watchlist (local only, gitignored) |
+| `pool.py` | Fetchers (Yahoo candles/quotes, Tradegate live). `python3 pool.py` = fill `data/` + print table. |
+| `server.py` | Local proxy + static server (browsers can't call Yahoo/Tradegate directly). |
+| `static/index.html` | Chart + watchlist UI. |
+| `data/` | Cached candles per symbol/timeframe (gitignored). |
+
+## Data sources (personal use only, unofficial endpoints)
+- **Yahoo Finance**: candles, quotes, pre/post-market (Ext). Xetra (`.DE`) and `^VIX` ~15 min delayed, `CL=F` ~10 min; US stocks, FX, crypto ≈ live.
+- **Tradegate**: real-time last price for symbols with a `live` entry (marked `RT` in the watchlist).

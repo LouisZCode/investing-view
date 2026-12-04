@@ -1,0 +1,8 @@
+[
+  {"id": "SPY",    "name": "SPDR S&P 500 ETF",        "group": "us-etf",   "yahoo": "SPY",      "decimals": 2},
+  {"id": "AAPL",   "name": "Apple",                   "group": "us-stock", "yahoo": "AAPL",     "decimals": 2},
+  {"id": "EURUSD", "name": "Euro / US Dollar",        "group": "fx",       "yahoo": "EURUSD=X", "decimals": 5},
+  {"id": "BTCUSD", "name": "Bitcoin / US Dollar",     "group": "crypto",   "yahoo": "BTC-USD",  "decimals": 2},
+  {"id": "EXS1",   "name": "iShares Core DAX UCITS (Xetra)", "group": "de-etf", "yahoo": "EXS1.DE", "decimals": 2,
+   "live": {"source": "tradegate", "isin": "DE0005933931"}}
+]
