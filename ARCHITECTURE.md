@@ -171,7 +171,7 @@ WAL mode (browser + scheduler + agents read while one writes). Passwords/tokens/
 ```json
 {"candles": {"up": "#ef5350", "down": "#26a69a"},
  "mas": {"sma50": {"on": true, "color": "#42a5f5", "width": 2}, "sma200": {...}, "ema20": {...}, "ema50": {...}},
- "agentDrawings": true}
+ "agentDrawings": true, "fit": false, "fitMargins": {"top": 0.1, "bottom": 0.08}}
 ```
 Defaults live in `index.html` (`DEFAULTS`); the file only overrides. Missing keys fall back to defaults.
 
@@ -288,6 +288,7 @@ loops:    every 10 s  pollQuotes → renderWatchlist + applyLive
 | `fetchDrawings(id)` + `applyDrawings(id, data)` | on symbol change (inside `select`'s swap): clear, both layers (fetched in parallel), shift to local time, `importJSON` the user layer, then `takeAgent` (agent drawings + `defaultStyleFor` fill) → `agent = {id, snap, rev}` (`snap` = id → JSON as last saved) |
 | `drawings.on("change")` | split by `group`: user drawings → debounced 400 ms POST of the whole array (skipped when unchanged); agent drawings → diffed against `snap` → queued `{upsert, delete}` → `POST /api/drawings/patch` with our `rev` (`clean` answer → keep `rev`, else the next poll reloads). `pagehide` sends both via `sendBeacon` |
 | live refresh | every 2 s (tab visible): `GET /api/drawings/rev`; changed → reload the agent layer (`takeAgent`), but not while the mouse button is down, the editor is open or an agent patch is pending (retried next tick) |
+| "Fit" button (top bar, after "Agent N") | toggles `cfg.fit` (saved). **On:** price scale fits the visible **candles only** (MA series return `null` from `autoscaleInfoProvider`), margins `cfg.fitMargins` (10% top / 8% bottom), autoscale re-enabled on every symbol/timeframe switch (a hand-dragged axis turns it off). **Off:** library default 20% / 10%, MAs included. TradingView names: "Auto (fits data to screen)", "Scale price chart only", scale margins |
 | "Agent N" button (top bar, after the MA buttons) | only when the symbol has agent drawings; toggles `cfg.agentDrawings` (saved): hidden = removed from the chart only, never deleted |
 | hover text (`#dtip`) | `mousemove` on `#cv` (rAF): topmost drawing with a `tip` under the mouse via the engine's `hitTestKind` (screen points from `makeCoords`) → box next to the cursor with the text + the agent name; hidden on leave / while dragging / tool armed |
 | text editor (`#dedit`) | **double-click** any drawing (or the engine's `textEdit`, e.g. a pin) → "Label" (`style.text` on lines, `text` on shapes/text tools) + "Hover text" (`tip`); applies while typing, saves like any change; Esc / click outside closes. Keys typed there never reach the engine (no Delete of the drawing) |
@@ -460,4 +461,5 @@ Tool errors return MCP `isError: true` with one plain sentence the LLM can act o
 | 2026-12-08 | Drawing recipes as code (MCP-001 step A) | `6332c9c` | `recipes.py`: pins, average line, 2-year risk zones, discount lines computed server-side from Yahoo daily candles (window, high/low/middle with dates, prices, colors, label layout); ids `<label>:<recipe id>` so re-drawing updates; `manage.py draw <name> zones|discount|avg|buy|sell|list|clear <SYMBOL> … [--as <label>]` for local testing |
 | 2026-12-08 | MCP v1, local (MCP-001 step B) | `f644208` | `POST /mcp` in `server.py` (API key only, Origin guard, 202 for notifications, 405 on GET) + `mcp_tools.py` (hand-written JSON-RPC, 9 tools: guide, watchlist, candles, 4 recipes, list/clear); guide sent as `instructions`; history `via = mcp`; registered in pi with the key from the Keychain; tested by protocol script + a real pi agent on a throwaway account |
 | 2026-12-08 | Symbol switch all at once | `047b9c2` | `select()`: candles, drawings, earnings, EPS fetched in parallel, applied in one synchronous swap (`state` = shown, `want` = loading); loaders split into fetch + apply. Fixes the new symbol's drawings / P/E / live price briefly landing on the old candles |
+| 2026-12-08 | Fit button (UI-003) | (this commit) | on/off "Fit": candles-only autoscale + 10%/8% margins vs the library default (20%/10%, MAs included); saved in settings; re-fit on switch |
 

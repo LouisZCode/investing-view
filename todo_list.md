@@ -371,3 +371,8 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 **Proposal-1 ⭐ (chosen):** load all in parallel, swap in one step. **Proposal-2:** + in-memory chart cache. **Proposal-3:** blank first.
 **Solution:** (`047b9c2`) `select()` fetches candles + drawings + earnings + EPS in parallel and swaps everything in one synchronous step; `state` (shown) vs `want` (clicked). Tested frame by frame: PLTR→NVDA shows only two states (old until 259 ms, then new complete); fast double click ends on the last click; timeframe switch keeps the drawings. Also: Luis's NVDA risk zones + discount lines were drawn by a real pi agent through the MCP (`[mcp] luis pi draw_risk_zones ok`).
 
+## UI-003: Empty space above/below the candles (opened + solved 2026-12-08, Luis)
+**Situation:** TradingView fits the candles to the chart height; ours left lots of space (measured on NVDA 1W: 20% above, 22% below). Names: "Auto scale (fits data to screen)", "scale margins", "Scale price chart only".
+**Proposal-1:** TradingView-like fit always. **Proposal-2:** margins only. **Proposal-3:** + controls in the panel. Luis chose: an **on/off button** to compare.
+**Solution:** (this commit) "Fit" button in the top bar, saved as `cfg.fit` (+ `cfg.fitMargins` 10%/8%). On: candles-only autoscale, re-fit on every switch; off: as before. Tested: off 20%/22% → on 10%/8%, survives reload, hand-dragged axis re-fits on a timeframe switch, back off restores 20%/10%.
+

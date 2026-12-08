@@ -107,3 +107,8 @@
 - **Data of the next symbol must never touch the chart of the current one.** Drawings come from SQLite (~20 ms), candles from Yahoo (0.3–1.5 s): drawing them on arrival placed NVDA's lines on PLTR's price scale for a moment, then everything jumped. Same for the P/E column and the live price (`applyLive` pushed the new quote into the old last bar). Fix: fetch in parallel, swap in one synchronous block; keep "shown" (`state`) apart from "clicked" (`want`).
 - Verify such fixes by sampling every animation frame during the switch (header, last close, a drawing's price): the fixed version shows exactly two states, old and new.
 
+## 2026-12-08: price scale fit
+- Lightweight Charts' right price scale defaults to `scaleMargins {top: 0.2, bottom: 0.1}` and every series on it (also the MA lines) counts for autoscale: on NVDA 1W that left 20% empty above and 22% below the candles (SMA 200 pulled the bottom down). "Candles only" = `autoscaleInfoProvider: orig => cfg.fit ? null : orig()` on the MA series (set once; the function reads `cfg`, so toggling needs only `priceScale().applyOptions({autoScale: true, …})`).
+- Dragging the price axis by hand sets `autoScale: false` for good; re-enable it on symbol/timeframe switch.
+- Browser test login: Brave's password autofill can overwrite the filled fields → 401. Log in with `fetch('/api/login', …)` from the page instead of typing into the form.
+

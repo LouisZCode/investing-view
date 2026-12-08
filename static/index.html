@@ -26,6 +26,8 @@
   #mas button:hover { background:#2a2e39; }
   #agentbtn { background:none; border:1px solid transparent; color:var(--dim); padding:3px 8px; cursor:pointer; border-radius:4px; font:inherit; }
   #agentbtn.on { color:#c9a7ff; border-color:#3a2f52; } #agentbtn:hover { background:#2a2e39; }
+  #fitbtn { background:none; border:1px solid transparent; color:var(--dim); padding:3px 8px; cursor:pointer; border-radius:4px; font:inherit; }
+  #fitbtn.on { color:#7aa7ff; border-color:#2a3a5a; } #fitbtn:hover { background:#2a2e39; }
   #dtip { position:absolute; z-index:6; pointer-events:none; max-width:320px; white-space:pre-line; background:#1e222d;
           border:1px solid #363a45; border-radius:6px; padding:7px 10px; font-size:12px; line-height:1.45; box-shadow:0 6px 18px #0008; }
   #dtip small { display:block; margin-top:4px; color:var(--dim); font-size:10px; }
@@ -182,12 +184,16 @@ const DEFAULTS = {
     ema50:  { on: false, color: "#ab47bc", width: 2 },
   },
   agentDrawings: true,                         // show what agents drew (DRAW-002); "Agent N" button toggles
+  fit: false,                                  // "Fit" button (UI-003): price scale fits the candles only, TradingView-like
+  fitMargins: { top: 0.10, bottom: 0.08 },     // free space above / below the candles while "Fit" is on
 };
 let cfg = structuredClone(DEFAULTS);
 function mergeSettings(saved = {}) {
   cfg.candles = { ...DEFAULTS.candles, ...saved.candles };
   MAS.forEach(m => cfg.mas[m.id] = { ...DEFAULTS.mas[m.id], ...saved.mas?.[m.id] });
   cfg.agentDrawings = saved.agentDrawings ?? DEFAULTS.agentDrawings;
+  cfg.fit = saved.fit ?? DEFAULTS.fit;
+  cfg.fitMargins = { ...DEFAULTS.fitMargins, ...saved.fitMargins };
 }
 let saveTimer;
 function saveSettings() {                      // debounced: dragging the color picker = one write
@@ -214,7 +220,22 @@ const volume = chart.addSeries(LWC.HistogramSeries, { priceScaleId: "", priceFor
 volume.priceScale().applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
 MAS.forEach(m => m.series = chart.addSeries(LWC.LineSeries, {
   priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false,
+  autoscaleInfoProvider: orig => cfg.fit ? null : orig(),     // "Fit" on: MAs don't stretch the price scale
 }));
+// "Fit" (UI-003): on = autoscale to the visible candles only, margins cfg.fitMargins (TradingView: "Auto (fits data
+// to screen)" + "Scale price chart only"); off = the library default (20% top / 10% bottom, MAs included).
+const FIT_OFF = { top: 0.2, bottom: 0.1 };
+const fitBtn = document.createElement("button");
+fitBtn.id = "fitbtn"; fitBtn.textContent = "Fit";
+function applyFit() {
+  const m = cfg.fit ? cfg.fitMargins : FIT_OFF;
+  candles.priceScale().applyOptions({ autoScale: true, scaleMargins: { top: m.top, bottom: m.bottom } });
+  fitBtn.className = cfg.fit ? "on" : "";
+  fitBtn.title = cfg.fit
+    ? `Fit is ON: the price scale fits the visible candles (${Math.round(m.top * 100)}% space above, ${Math.round(m.bottom * 100)}% below; moving averages may leave the view). Click for the previous view`
+    : "Fit is OFF (20% space above, 10% below, moving averages included). Click to fit the price scale to the candles, like TradingView";
+}
+fitBtn.addEventListener("click", () => { cfg.fit = !cfg.fit; saveSettings(); applyFit(); });
 
 const volColor = b => (b.close >= b.open ? cfg.candles.up : cfg.candles.down) + "55";
 function applyCandleColors() {
@@ -228,7 +249,7 @@ function applyMA(m) {
   const btn = document.querySelector(`#mas button[data-ma="${m.id}"]`);
   if (btn) { btn.classList.toggle("on", c.on); btn.style.setProperty("--c", c.color); }
 }
-function applySettings() { applyCandleColors(); MAS.forEach(applyMA); renderLegend(); }
+function applySettings() { applyCandleColors(); MAS.forEach(applyMA); renderLegend(); applyFit(); }
 
 // pre/post-market background: series primitive painting one solid band per run of pre/post bars
 const SESSION_BG = { pre: "rgba(255,167,38,0.07)", post: "rgba(41,98,255,0.09)" };
@@ -483,6 +504,7 @@ setInterval(async () => {
 const agentBtn = document.createElement("button");
 agentBtn.id = "agentbtn";
 document.getElementById("mas").after(agentBtn);
+agentBtn.after(fitBtn);
 function renderAgentBtn() {
   const n = agent.snap.size;
   agentBtn.hidden = !n;
@@ -872,6 +894,7 @@ async function select(id, tf) {
   candles.applyOptions({ priceFormat: { type: "price", precision: s.decimals, minMove: 10 ** -s.decimals } });
   if (symbolChanged) { earnings = er; applyEPS({ reason: "loading…" }); renderNextHeader(); }
   applyCandles(res, true);
+  if (cfg.fit) candles.priceScale().applyOptions({ autoScale: true });   // a hand-dragged price axis re-fits on a switch
   if (symbolChanged) applyDrawings(id, dr);
   if (symbolChanged) {                            // P/E has its own column: filled in when it arrives, nothing moves
     const r = await pEps;
