@@ -94,7 +94,7 @@ flowchart LR
 | GET | `/api/symbols` | this user's watchlist (symbol definitions, in order) | |
 | GET | `/api/search?q=<text>` | `[{yahoo, name, type, exchange, id}]` | Yahoo search (keyless), chartable types only; `id` set = already on this user's list |
 | POST | `/api/watchlist/remove` | `{ok:true}` | body `{id}`; sets `status = removed` (hidden; row, drawings and catalog entry stay, re-adding reactivates it); not active → 400 |
-| GET | `/api/watchlist/removed` | hidden symbols (definitions) | for a later "show removed" view |
+| GET | `/api/watchlist/removed` | hidden symbols (definitions) | **not used by the UI** (owner decision 2026-12-08: no "show removed" view; the way back is adding the symbol again with "+"). Kept for agents/diagnostics |
 | GET | `/api/history?id=&limit=` | `[{time, actor, via, action, symbol, details}]` newest first | `id` optional (one symbol), `limit` ≤ 500 (default 100) |
 | POST | `/api/watchlist/move` | the new id order | body `{id, before}` (`before` = id or `null` = end); only that row's `pos` changes (midpoint of its new neighbours); renumbered 0,1,2… when the gap gets < 1e-6 |
 | POST | `/api/watchlist/add` | the symbol definition | body `{yahoo}`; reuses the catalog entry if that Yahoo ticker exists (keeps `live`), else builds one from Yahoo chart metadata (404 → 400 "Yahoo has no chart"); appended at the end; a removed row is reactivated; already active = no change |
@@ -126,7 +126,7 @@ Candles / fundamentals / earnings accept any symbol in the shared catalog (not o
 | `events` | `id` (autoincrement) | **append-only history** (HIST-001): `time`, `user_id`, `actor` (`user` \| `agent:<key label>`), `via` (`web` \| `api` \| `mcp` \| `cli`), `action` (`watchlist.add/remove/move/import`, `drawing.add/edit/delete`), `symbol`, `details` JSON (positions; full drawing for add/delete, before+after for edit). Never UPDATEd or DELETEd (only cascades when a whole user is deleted) |
 
 **Who did it:** `server._user()` attaches `who = {actor, via}`: browser cookie → `user`/`web`; API key → `agent:<key label>`/`api` (MCP will log `mcp`); `manage.py` → `user`/`cli`. Every write in `db.py` takes `who` and logs one event in the same transaction.
-**Perpetual drawings:** removing a symbol only flips its status; its drawings (both layers) stay and reappear when it is re-added. A drawing deleted by hand survives as a full copy in its `drawing.delete` event.
+**Perpetual drawings:** removing a symbol only flips its status; its drawings (both layers) stay and reappear when it is re-added. There is deliberately **no "show removed" list** in the UI: a removed symbol comes back only by adding it again ("+" search or an agent's `add_to_watchlist`), which reactivates the old row. A drawing deleted by hand survives as a full copy in its `drawing.delete` event.
 **Migrations:** new columns go into `db.MIGRATIONS` (checked with `PRAGMA table_info`, added with `ALTER TABLE … ADD COLUMN` on every start). Always name columns in `INSERT`s.
 
 WAL mode (browser + scheduler + agents read while one writes). Passwords/tokens/keys are never stored in clear text.
