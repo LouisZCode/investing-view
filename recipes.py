@@ -84,7 +84,7 @@ def risk_zones(uid, sid, label, years=2, via="cli"):
         "style": {"color": color, "width": 0, "fillBackground": True, "backgroundColor": color,
                   "transparency": 85, "extendRight": True}}
     up = [zone("zone-expensive", hi, mid, RED), zone("zone-cheap", mid, lo, GREEN)]
-    s = (f"{sym['id']} {years}-year range: high {_fmt(sym, hi)} ({_date(w, w['high_t'])}), "
+    s = (f"{sym['id']} {years:g}-year range: high {_fmt(sym, hi)} ({_date(w, w['high_t'])}), "
          f"low {_fmt(sym, lo)} ({_date(w, w['low_t'])}), middle {_fmt(sym, mid)}")
     return _save(uid, sym["id"], label, via, up, summary=s)
 

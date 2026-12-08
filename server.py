@@ -1,6 +1,7 @@
 """Tiny local server (stdlib only). Browsers can't call Yahoo/Tradegate directly (CORS),
 so this proxies them and serves the page. Accounts: every /api route except /api/login needs a
 session cookie (browser) or an API key (agents, header "Authorization: Bearer iv_..."). See db.py.
+Agents connect through the MCP endpoint POST /mcp (API key only, tools in mcp_tools.py).
 
     python3 manage.py user add <name>   (once)
     python3 server.py                   -> http://localhost:8765
@@ -14,6 +15,7 @@ import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 import db
+import mcp_tools
 import pool
 
 PORT = int(os.environ.get("PORT", 8765))
@@ -67,8 +69,38 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Location", to)
         self.end_headers()
 
+    def _mcp(self):
+        """POST /mcp: MCP over streamable HTTP, JSON answers. API key only (no cookie: a web page can't drive it),
+        and a browser Origin must be this server (DNS-rebinding guard from the MCP spec)."""
+        origin = self.headers.get("Origin")
+        if origin and urllib.parse.urlparse(origin).hostname not in ("localhost", "127.0.0.1"):
+            return self._json({"error": "forbidden origin"}, 403)
+        auth = self.headers.get("Authorization", "")
+        u = db.key_user(auth[7:].strip()) if auth.startswith("Bearer ") else None
+        if not u:
+            return self._json({"jsonrpc": "2.0", "id": None, "error": {"code": -32001,
+                               "message": "API key required: Authorization: Bearer iv_… (python3 manage.py key add <name> <label>)"}}, 401)
+        user = {"id": u["id"], "username": u["username"], "label": u["key_name"]}
+        try:
+            msg = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"null")
+        except ValueError:
+            return self._json({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "parse error"}}, 400)
+        out = [r for r in (mcp_tools.handle(user, m) for m in msg) if r] if isinstance(msg, list) else mcp_tools.handle(user, msg)
+        if not out:                                       # only notifications -> 202, no body
+            self.send_response(202)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        return self._json(out)
+
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
+        if url.path == "/mcp":                           # no server-to-client stream (spec: 405 is allowed)
+            self.send_response(405)
+            self.send_header("Allow", "POST")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         q = dict(urllib.parse.parse_qsl(url.query))
         user = self._user()
         if url.path in ("/", "/index.html") and not user:
@@ -126,6 +158,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         url = urllib.parse.urlparse(self.path)
         q = dict(urllib.parse.parse_qsl(url.query))
+        if url.path == "/mcp":
+            return self._mcp()
         try:
             data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"null")
             if url.path == "/api/login":

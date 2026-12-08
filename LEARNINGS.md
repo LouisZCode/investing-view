@@ -97,3 +97,9 @@
 - The app's timeframes have no daily candles; `recipes.py` asks Yahoo for `interval=1d` with `period1/period2` (`pool._yahoo_chart(…, "1d", days)`). Daily bar times = market open in UTC → the bar's **exchange date** needs `meta.gmtoffset` (a pin "on 2025-12-08" matches the bar whose open + offset falls on that day; weekends/holidays → error with the nearest trading day).
 - High/low of the window use daily **highs/lows**, not closes; the same window computed from weekly bars would match here, but intraday extremes only show up in daily (or finer) data.
 
+## 2026-12-08: MCP v1
+- pi's `mcp.json` header values can be a command: `"Authorization": "!echo Bearer $(security find-generic-password -s investingview-mcp -a pi -w)"` (the command must be the whole value) → the API key stays in the macOS Keychain, never in a config file. `pi mcp list` checks the connection without a session.
+- Streamable HTTP without SSE is enough: answer `POST /mcp` with `application/json`, notifications with `202` and no body, `GET /mcp` with `405`. pi connected first try.
+- `nohup python3 server.py > log` buffers `print` → the log looks empty; start with `python3 -u` to see `[mcp]` lines live.
+- Testing with a real agent: put a TEMP entry with the throwaway account's key (`!echo Bearer $(cat /tmp/…key)`) into `~/.pi/agent/mcp.json`, run `pi -p --no-session "…"` from `/tmp`, then restore the backup of `mcp.json`.
+

@@ -65,7 +65,8 @@ flowchart LR
 
 | File | Tracked in git | Role |
 |---|---|---|
-| `server.py` | ✅ | HTTP server: static files + `/api/*` routes, login (cookie) / API-key auth, hourly scheduler thread. |
+| `server.py` | ✅ | HTTP server: static files + `/api/*` routes, login (cookie) / API-key auth, `POST /mcp` (agents), hourly scheduler thread. |
+| `mcp_tools.py` | ✅ | MCP server logic (JSON-RPC 2.0 by hand, stdlib): `initialize` (+ the drawing guide as `instructions`), `tools/list`, `tools/call`, `ping`; 9 tools (§11.5). Called in-process by `server.py`. |
 | `db.py` | ✅ | SQLite store (stdlib `sqlite3`): schema, scrypt passwords, sessions, API keys, catalog, per-user watchlist/settings/drawings. |
 | `manage.py` | ✅ | Account CLI: `user add/passwd/list/del`, `key add`, `history`, `import` (old files → an account), `draw` (the drawing recipes from the terminal = local test of the MCP tools). |
 | `recipes.py` | ✅ | The 4 drawing recipes as code (`risk_zones`, `discount_lines`, `average_line`, `trade_pin`, `clear`, `listing`): fetches daily candles (Yahoo `1d`) for the window, computes high/low/middle/prices/dates, builds the plugin JSON per `docs/drawing-recipes.md`, writes via `db.patch_agent_drawings`. Shared by `manage.py draw` and the MCP (MCP-001). |
@@ -113,6 +114,9 @@ Every write route (add, remove, move, drawings) logs to `events` with the caller
 | GET | `/api/drawings/rev?id=<id>` | `{rev}` | agent-layer revision = id of its newest drawing event (0 = none); the chart polls it every 2 s |
 | POST | `/api/drawings?id=<id>` | browser: `{ok:true}`; agent key: `{rev, clean}` | body = whole array. **Browser** → its `user` layer (`[]` deletes the row). **Agent key** → that agent's own set in the `agent` layer (its drawings not in the body are deleted, other agents' stay; missing `id` → `ag_…`, `group` forced to `agent:<key label>`). An agent asking for `layer=user` → 400 |
 | POST | `/api/drawings/patch?id=<id>` | `{rev, clean}` | body `{upsert: [drawings], delete: [ids], rev}`, agent layer only. Browser: edit/delete any agent drawing (no new ones); agent: only its own group. `clean` = nobody else changed the layer since `rev` |
+
+| POST | `/mcp` | JSON-RPC answer (or a batch); `202` without body for notifications only | **MCP for agents** (streamable HTTP, plain JSON, no stream). **API key only** (`Bearer iv_…`; cookies ignored → a web page can't drive it); a browser `Origin` other than localhost → 403 (DNS-rebinding guard); no/bad key → 401 JSON-RPC error. Tools in `mcp_tools.py`, see §11 |
+| GET | `/mcp` | `405` (`Allow: POST`) | no server-to-client stream |
 
 Static files (pages, vendored JS) are sent with `Cache-Control: no-cache` (always revalidated → a new `index.html` is never served stale); `/api` answers with `no-store`.
 
@@ -331,20 +335,33 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 - Smoke test data layer: `python3 pool.py`.
 - Repo: https://github.com/LouisZCode/investing-view (public; personal files are gitignored).
 
-## 11. PLANNED: agents & MCP (design, not built yet)
+## 11. Agents & MCP (v1 built 2026-12-08, local)
 
-> Status 2026-12-08: **design only**. Nothing in this section exists in code unless marked ✅.
-> When an element is built, its final form moves into §2–§7, this section is shortened to what is still open,
-> and the phase ledger (§12) gets a row ("how it was built"). Tool list = `todo_list.md` MCP-001.
+> **Built (v1, local):** `POST /mcp` in `server.py` + `mcp_tools.py` (9 tools) + `recipes.py`. Registered in Luis's pi
+> (`~/.pi/agent/mcp.json`, entry `investingview`, URL + key from the macOS Keychain). Still open (MCP-001): watchlist
+> editing tools, free-form drawing tools, quotes/P/E/earnings tools, a stdio bridge for stdio-only apps, friends (SHARE-001).
+
+### 11.0 How an agent connects (v1)
+1. Key per agent: `python3 manage.py key add <name> <label>` (shown once; the label = the agent's name on drawings + history).
+2. Keep the key out of files: `security add-generic-password -U -a <label> -s investingview-mcp -w "<key>"` (macOS Keychain).
+3. Register (pi: `~/.pi/agent/mcp.json`; other clients use the same shape):
+```json
+"investingview": {"url": "http://localhost:8765/mcp",
+  "headers": {"Authorization": "!echo Bearer $(security find-generic-password -s investingview-mcp -a pi -w)"}}
+```
+4. Check: `pi mcp list` → `investingview: connected, 9 tools`. Then ask the agent e.g. "draw the 2-year risk zones and discount lines on NVDA". The server must run (`python3 server.py`); the log shows each call: `[mcp] luis pi draw_risk_zones ok`.
+
+**Protocol (hand-written, stdlib):** `initialize` echoes the client's `protocolVersion` if known (2024-11-05 … 2025-11-25, else the newest), capabilities `{tools}`, `instructions` = short preface + all of `docs/drawing-recipes.md`; notifications → 202; `ping`; `tools/list`; `tools/call` → `{content: [{type: "text"}], isError}` (recipe results: the summary sentence first, then the ids). Unknown method → -32601. Errors inside tools are `isError: true` with one sentence the LLM can act on.
 
 ### 11.1 Elements and status
 | Element | Todo | Status |
 |---|---|---|
 | Accounts, API keys table, `Bearer` auth on every `/api` route | ACCT-001 | ✅ built |
-| Add / move symbols (`/api/watchlist/add`, `/move`) | WL-001, WL-003 | ✅ built (agent reuses them) |
-| Remove symbols (`/api/watchlist/remove`) | WL-002 | ✅ built (agent's `remove_from_watchlist` reuses it) |
-| Agent drawing layer + live refresh + hover text + text editor | DRAW-002 | ✅ built (§4, §5 Drawings, §7); agents draw today with `POST /api/drawings` + key |
-| MCP server (tools below) | MCP-001 | planned, transport to confirm (§11.3) |
+| Add / move / remove symbols (`/api/watchlist/*`) | WL-001/002/003 | ✅ built (MCP tools for them: later) |
+| Agent drawing layer + live refresh + hover text + text editor | DRAW-002 | ✅ built (§4, §5 Drawings, §7) |
+| Drawing recipes as code (`recipes.py`, `manage.py draw`) | MCP-001 A | ✅ built |
+| MCP endpoint `/mcp` + 9 tools, registered in pi | MCP-001 B | ✅ built (local) |
+| More tools (watchlist edit, quotes/P/E/earnings, free drawing), stdio bridge | MCP-001 | open |
 | Create / revoke agent keys in the app | MCP-002 | planned (CLI `manage.py key add` ✅ exists) |
 | Reaching the server from friends' machines | SHARE-001 | open (Tailscale / own copy / tunnel) |
 | Server always running (agents need it) | OPS-001 | open (LaunchAgent) |
@@ -393,23 +410,26 @@ One tool layer (`mcp_tools.py`), called in-process by the `/mcp` route: same fun
 - Each change is already written to `events` with `actor = agent:<key label>` ✅; the MCP will pass `via = mcp`. Each call also goes to the server log: `[mcp] luis finance-agent add_to_watchlist SAP.DE ok`.
 
 ### 11.5 Tool → backend mapping
+**Built in v1 (`mcp_tools.py`):**
+| Tool | Backend | Notes |
+|---|---|---|
+| `get_drawing_guide` | `docs/drawing-recipes.md` | the same text also arrives as `instructions` on `initialize` |
+| `list_watchlist` | `db.watchlist` + `pool.fetch_all_quotes` (10 s cache) | symbol, name, last, chg_pct, session, ext_pct (TradingView semantics) |
+| `get_candles(symbol, timeframe=1W, limit=200)` | `pool.fetch_candles` | any catalog symbol; bars + readable UTC `date` |
+| `draw_risk_zones(symbol, years=2)` | `recipes.risk_zones` | returns high/low/middle with dates |
+| `draw_discount_lines(symbol, levels=[10,25,50])` | `recipes.discount_lines` | |
+| `draw_average_line(symbol, price, note?)` | `recipes.average_line` | |
+| `draw_trade_pin(symbol, side, date, price, note?)` | `recipes.trade_pin` | date = exchange trading day (else error with the nearest) |
+| `list_drawings(symbol)` / `clear_drawings(symbol, what)` | `recipes.listing` / `recipes.clear` | clear = only this agent's recipe drawings |
+
+**Later (designed, not built):**
 | Tool | Backend (✅ exists / new) | Notes |
 |---|---|---|
-| `list_watchlist` | `db.watchlist` ✅ + `pool.fetch_all_quotes` ✅ | merged: symbol + last / chg / ext |
 | `search_symbols` | `pool.search` ✅ | marks "in list" like `/api/search` |
-| `add_to_watchlist` | `pool.symbol_from_yahoo` ✅ + `db.add_to_watchlist` ✅ (+ `before` → `db.move_in_watchlist` ✅) | |
-| `remove_from_watchlist` | `db.remove_from_watchlist` ✅ | status → `removed` (hidden); drawings stay |
-| `get_history` (new idea) | `db.history` ✅ | what changed, when, by whom (user or which agent) |
-| `move_in_watchlist` | `db.move_in_watchlist` ✅ | |
-| `get_quote` | `pool.fetch_quote` ✅ | any catalog symbol; a ticker not in the catalog is added to the catalog (not the list) first |
-| `get_candles` | `pool.fetch_candles` ✅ | `limit` (default 300) cuts from the end; adds ISO dates for the LLM |
-| `get_pe` | `pool.fetch_eps` ✅ | P/E = last price ÷ TTM EPS, computed in the tool |
-| `get_earnings` | `pool.fetch_earnings` ✅ | |
-| `list_drawings` | `db.get_drawings` ✅ both layers | returns kind, points (UTC + ISO), label, `group`, layer |
-| **guidelines** | `docs/drawing-recipes.md` ✅ | sent as the server `instructions` on `initialize` + tool `get_drawing_guide` (Luis: the LLMs must know the recipes and align the lines automatically) |
-| **recipe tools** `draw_trade_pin(symbol, side, time, price, text)`, `draw_average_line(symbol, price)`, `draw_risk_zones(symbol, years=2)`, `draw_discount_lines(symbol, levels=[10,25,50])` | **`recipes.py` ✅** (`trade_pin`, `average_line`, `risk_zones`, `discount_lines`, `clear`, `listing`; tested via `manage.py draw`) | the server computes window, high/low/middle, prices, ids, colors and label positions from the recipes → the agent passes only numbers/text; re-running updates (stable ids) |
-| `draw_level` / `draw_zone` / `draw_trend_line` / `draw_pin` / `draw` | `db.patch_agent_drawings` ✅ | tool builds plugin JSON, e.g. level = `{"kind": "horizontal-line", "points": [{"time": <now UTC>, "price": p}], "style": {"color": c, "text": label}, "tip": hover}`; zone = `rectangle` with two corners + `text`; pin = buy/sell with `tip` (see §5 Drawings); `group` + `id` are set by `db`; not `locked` (the person may edit) |
-| `delete_drawing` / `clear_agent_drawings` | `db.patch_agent_drawings` (delete) / `db.replace_agent_drawings(…, [])` ✅ | only drawings with this key's `group` |
+| `add_to_watchlist` / `remove_from_watchlist` / `move_in_watchlist` | `db.*` ✅ | as the browser routes |
+| `get_history` | `db.history` ✅ | what changed, when, by whom |
+| `get_quote` / `get_pe` / `get_earnings` | `pool.fetch_quote` / `fetch_eps` / `fetch_earnings` ✅ | P/E = last ÷ TTM EPS |
+| `draw_level` / `draw_zone` / `draw_trend_line` / `draw` (free-form) | `db.patch_agent_drawings` ✅ | only if the recipes are not enough |
 
 ### 11.6 Agent layer + live refresh (DRAW-002) ✅
 Built 2026-12-08: see §4 (routes), §5 Drawings (layers, `tip`, text fields, example), §7 (save split, live refresh, hover, editor, "Agent N" button).
@@ -437,3 +457,5 @@ Tool errors return MCP `isError: true` with one plain sentence the LLM can act o
 | 2026-12-08 | Status + history (HIST-001) | `a0e98a5` | `watchlist.status` soft delete + added/removed at/by; append-only `events` (actor/via/action/details) for watchlist + drawing changes; `who` from session/API key/CLI; `/api/history`, `/api/watchlist/removed`, `manage.py history`; additive `MIGRATIONS` |
 | 2026-12-08 | Agent drawing layer + hover text (DRAW-002) | `b320971` | browser loads `user` + `agent` layers into one manager; user layer saved whole, agent layer per drawing (`/api/drawings/patch`, `db.patch_agent_drawings`, `rev` = newest agent drawing event); agent key POST = its own set (`replace_agent_drawings`); live refresh by polling `/api/drawings/rev` (2 s); `tip` hover text via `hitTestKind`; double-click text editor; "Agent N" show/hide (`cfg.agentDrawings`); static files `Cache-Control: no-cache` |
 | 2026-12-08 | Drawing recipes as code (MCP-001 step A) | `6332c9c` | `recipes.py`: pins, average line, 2-year risk zones, discount lines computed server-side from Yahoo daily candles (window, high/low/middle with dates, prices, colors, label layout); ids `<label>:<recipe id>` so re-drawing updates; `manage.py draw <name> zones|discount|avg|buy|sell|list|clear <SYMBOL> … [--as <label>]` for local testing |
+| 2026-12-08 | MCP v1, local (MCP-001 step B) | (this commit) | `POST /mcp` in `server.py` (API key only, Origin guard, 202 for notifications, 405 on GET) + `mcp_tools.py` (hand-written JSON-RPC, 9 tools: guide, watchlist, candles, 4 recipes, list/clear); guide sent as `instructions`; history `via = mcp`; registered in pi with the key from the Keychain; tested by protocol script + a real pi agent on a throwaway account |
+
