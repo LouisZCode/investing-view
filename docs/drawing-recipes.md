@@ -51,17 +51,17 @@ When: the person holds the stock. Shows the average buy price.
 When: to show where the price sits in its 2-year range. Red half = expensive / riskier to buy, green half = cheaper / less risky.
 - ids `zone-expensive`, `zone-cheap`
 - middle = (high + low) / 2 (not the median close)
-- two `rectangle`s from the window start to today, `extendRight: true` (they keep covering new candles)
+- two `rectangle`s from the window start to today, **extended both ways** (`extendLeft` + `extendRight`: the bands run across the whole chart, Luis 2026-12-08)
 - see-through so the candles stay visible: `transparency: 85`, no border (`width: 0`), **no text, no tip**
 ```json
 {"id": "zone-expensive", "kind": "rectangle",
  "points": [{"time": <window start>, "price": <high>}, {"time": <today>, "price": <middle>}],
  "style": {"color": "#ef5350", "width": 0, "fillBackground": true, "backgroundColor": "#ef5350",
-           "transparency": 85, "extendRight": true}}
+           "transparency": 85, "extendLeft": true, "extendRight": true}}
 {"id": "zone-cheap", "kind": "rectangle",
  "points": [{"time": <window start>, "price": <middle>}, {"time": <today>, "price": <low>}],
  "style": {"color": "#26a69a", "width": 0, "fillBackground": true, "backgroundColor": "#26a69a",
-           "transparency": 85, "extendRight": true}}
+           "transparency": 85, "extendLeft": true, "extendRight": true}}
 ```
 
 ## 4. Discount lines

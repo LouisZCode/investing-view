@@ -74,7 +74,8 @@ def _save(uid, sid, label, via, upsert, delete=(), summary=""):
 
 # ---------------------------------------------------------------- recipes
 def risk_zones(uid, sid, label, years=2, via="cli"):
-    """Recipe 3: red half (high → middle) and green half (middle → low) of the `years` range, see-through, no text."""
+    """Recipe 3: red half (high → middle) and green half (middle → low) of the `years` range, see-through, no text,
+    extended to both chart edges (the price band, not the time window, is what matters)."""
     w = window(sid, years)
     sym, mid = w["sym"], round((w["high"] + w["low"]) / 2, 4)
     hi, lo = round(w["high"], 4), round(w["low"], 4)
@@ -82,7 +83,7 @@ def risk_zones(uid, sid, label, years=2, via="cli"):
         "id": f"{label}:{rid}", "kind": "rectangle",
         "points": [{"time": w["t0"], "price": top}, {"time": w["t1"], "price": bottom}],
         "style": {"color": color, "width": 0, "fillBackground": True, "backgroundColor": color,
-                  "transparency": 85, "extendRight": True}}
+                  "transparency": 85, "extendLeft": True, "extendRight": True}}
     up = [zone("zone-expensive", hi, mid, RED), zone("zone-cheap", mid, lo, GREEN)]
     s = (f"{sym['id']} {years:g}-year range: high {_fmt(sym, hi)} ({_date(w, w['high_t'])}), "
          f"low {_fmt(sym, lo)} ({_date(w, w['low_t'])}), middle {_fmt(sym, mid)}")

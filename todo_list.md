@@ -362,6 +362,8 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 
 **Update 2026-12-08 (Luis):** discount lines should show only the %: no colored price box on the axis, % label on the right of the line. Done (`showPriceLabels: false`, `horzLabelsAlign: "right"`); the average line unchanged.
 
+**Update 2026-12-08 (Luis):** risk zones extend to the left edge too (`extendLeft: true` + `extendRight: true`), so the bands run across the whole chart. Recipe doc + `recipes.py` changed; Luis's PLTR and NVDA zones updated.
+
 **Update 2026-12-08 (Luis):** (1) the average line's label should sit in the middle of the 2-year window (~1 year ago), not at the edge. Done: the average is now a `trend-line` from the window start to today, extended both ways, label centered on that stretch (moves with the chart); its axis price box is off (a trend line shows one per end point = two "80.00"; the number is in the label). (2) All recipe details must reach the LLMs through the MCP as guidelines so they align the lines automatically → written to `docs/drawing-recipes.md` (single source); MCP-001 plan: serve it as `instructions` + `get_drawing_guide`, plus recipe tools that compute the layout server-side.
 
 ## UI-002: Symbol switch flickers (opened + solved 2026-12-08, Luis)
