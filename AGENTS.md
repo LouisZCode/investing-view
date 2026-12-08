@@ -4,7 +4,7 @@ Rules for any agent working in this repo. Read these first, in this order:
 1. `ARCHITECTURE.md`: how the system is built and connected
 2. `todo_list.md`: open situations (dated) + Solved log = project progress
 3. `LEARNINGS.md`: traps and quirks already discovered (read before touching data sources)
-4. For drawing work: `docs/vendor/lightweight-charts-drawing/SKILL.md` (the plugin's own guide, matches the vendored version)
+4. For drawing work: `docs/vendor/lightweight-charts-drawing/SKILL.md` (the plugin's own guide, matches the vendored version) + `docs/drawing-recipes.md` (the agreed recipes; agents draw only these unless Luis asks otherwise)
 
 ## Current goal (updated 2026-12-08)
 A minimal, personal TradingView replacement with **no account limits** that doubles as the **canvas for Luis's finance LLM**.
@@ -52,6 +52,7 @@ The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs a
 | 2026-12-08 | HIST-001 P1: soft delete (`watchlist.status`) + append-only `events` history with actor (`user` / `agent:<key>`) and channel (`web` / `api` / `mcp` / `cli`); drawings perpetual, deleted drawings restorable from `events` | Luis: removed stocks must not clutter the list but nothing may be lost; must see when and whether he or an AI changed something |
 | 2026-12-08 | No "show removed" view: removed symbols stay hidden; re-adding with "+" (or an agent) is the only way back | Luis: keep the UI simple; adding again already restores row, drawings and history |
 | 2026-12-08 | DRAW-002: agent drawings on their own layer, **hover text** (`tip`) instead of click, everything editable by the person (double-click: label + hover text), live refresh 2 s, "Agent N" show/hide | Luis: agents write buy/sell pins with exposure change, average-price lines; text appears on mouse-over; he must be able to change it |
+| 2026-12-08 | Drawing recipes (buy/sell pins, average line, 2-year risk zones, discount lines) fixed in `docs/drawing-recipes.md`; the MCP serves it as guidelines + recipe tools compute the layout | Luis: tested on PLTR, "perfect"; LLMs using the MCP must draw them the same way, aligned automatically |
 
 ## Manager & Context Masters organization (installed 2026-12-04)
 

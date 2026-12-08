@@ -73,6 +73,7 @@ flowchart LR
 | `static/index.html` | ✅ | The whole frontend (HTML + CSS + JS in one file). |
 | `static/vendor/lightweight-charts-5.3.0.js` | ✅ | Chart engine, vendored (no CDN at runtime). |
 | `static/vendor/lightweight-charts-drawing-0.11.2.js` (+ `LICENSE-…txt`) | ✅ | Drawing engine (86 TradingView-style tools), UMD build → global `LightweightChartsDrawing`. |
+| `docs/drawing-recipes.md` | ✅ | **Guide for agents**: the agreed drawing recipes (pins, average line, risk zones, discount lines) with ids, colors, label positions, JSON. The MCP serves it; change recipes here first. |
 | `docs/vendor/lightweight-charts-drawing/` | ✅ | The plugin's own guide for agents (SKILL.md, API, drawing model, tool list, CHANGELOG), matching v0.11.2. Read before drawing work. |
 | `watchlist.example.json` | ✅ | Starter watchlist (5 generic symbols) for every new account. |
 | `data/iv.db` (+ `-wal`, `-shm`) | ❌ personal | **The database**: accounts + every user's watchlist, settings, drawings. Back it up. |
@@ -188,13 +189,7 @@ Point times are stored in **UTC**; the frontend adds/subtracts `TZ_SHIFT` on loa
 
 Text the engine draws itself: lines (`horizontal-line`, `trend-line`, `ray`, …) → `style.text` (label on the line, e.g. `"Avg 596.20"`, + `textColor`); shapes (`rectangle`, …) and text tools (`pin`, `note`, `text`, `comment`, `callout`, `price-note`, `signpost`) → `text`. A `pin` is a **marker only** in this app: the engine's bubble on a selected pin is switched off (`setDefaultStyleOverride` → `fillBackground: false` for pins + `formatLabel` blanks the "Note"/"Add text" placeholder), and the editor shows only "Hover text" for pins. Buy/sell details go into `tip`. The hover box ends with "by agent: <key label>" for agent drawings. Agents may send a partial `style`: the browser fills the rest from `defaultStyleFor(kind)` (without it the engine draws a colorless, invisible shape).
 
-Tested drawing recipes (2026-12-08, on PLTR in Luis's account, drawn as `agent:pi`; the MCP tools will build these):
-| Recipe | Drawing |
-|---|---|
-| Buy / sell pin | `pin`, `style.color` red `#ef5350` = buy, blue `#2962ff` = sell; all text in `tip` |
-| Average price line | `horizontal-line`, `style: {color: "#2962ff", width: 2, text: "Avg 80.00", textColor: "#2962ff", showPriceLabels: true, horzLabelsAlign: "left"}` + `tip` |
-| Discount lines | `horizontal-line` per level at `high × (1 − p)`, high = the 2-year high (same as the risk zones; on PLTR = all-time high 212.94): **−10% red** `#ef5350`, **−25% and −50% green** `#26a69a`; `width: 2`, `text: "−10%"` (true minus sign) in the line color, **label on the right** (`horzLabelsAlign: "right"`), **no price box on the axis** (`showPriceLabels: false`: Luis wants only the %, not the price highlighted), `tip` = "−10% from the high 212.94 (date)\n= 191.65". (Centered labels sat on candles and the zones and were unreadable; the average line keeps its label on the left + its axis price) |
-| Risk zones (2-year range) | two `rectangle`s from the first bar of the window, `extendRight: true` (keep covering new bars): **red** `#ef5350` from the window's high down to the middle = expensive / riskier, **green** `#26a69a` from the middle down to the low = cheaper / less risky; `width: 0` (no border), `transparency: 85` (candles stay visible), no text. Middle = (high + low) / 2 of the daily highs/lows |
+**Drawing recipes** (buy/sell pin, average line, 2-year risk zones, discount lines: ids, colors, label positions, JSON) live in **`docs/drawing-recipes.md`**, the single source the MCP hands to agents. Agreed with Luis 2026-12-08 on PLTR.
 
 Example agent buy pin (the main use: every buy/sell with how it changed the exposure):
 ```json
@@ -410,6 +405,8 @@ One tool layer (`mcp_tools.py`), called in-process by the `/mcp` route: same fun
 | `get_pe` | `pool.fetch_eps` ✅ | P/E = last price ÷ TTM EPS, computed in the tool |
 | `get_earnings` | `pool.fetch_earnings` ✅ | |
 | `list_drawings` | `db.get_drawings` ✅ both layers | returns kind, points (UTC + ISO), label, `group`, layer |
+| **guidelines** | `docs/drawing-recipes.md` ✅ | sent as the server `instructions` on `initialize` + tool `get_drawing_guide` (Luis: the LLMs must know the recipes and align the lines automatically) |
+| **recipe tools** `draw_trade_pin(symbol, side, time, price, text)`, `draw_average_line(symbol, price)`, `draw_risk_zones(symbol, years=2)`, `draw_discount_lines(symbol, levels=[10,25,50])` | `pool.fetch_candles` ✅ (daily high/low of the window) + `db.patch_agent_drawings` ✅ | the server computes window, high/low/middle, prices, ids, colors and label positions from the recipes → the agent passes only numbers/text; re-running updates (stable ids) |
 | `draw_level` / `draw_zone` / `draw_trend_line` / `draw_pin` / `draw` | `db.patch_agent_drawings` ✅ | tool builds plugin JSON, e.g. level = `{"kind": "horizontal-line", "points": [{"time": <now UTC>, "price": p}], "style": {"color": c, "text": label}, "tip": hover}`; zone = `rectangle` with two corners + `text`; pin = buy/sell with `tip` (see §5 Drawings); `group` + `id` are set by `db`; not `locked` (the person may edit) |
 | `delete_drawing` / `clear_agent_drawings` | `db.patch_agent_drawings` (delete) / `db.replace_agent_drawings(…, [])` ✅ | only drawings with this key's `group` |
 
