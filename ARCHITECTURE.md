@@ -300,4 +300,4 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 | 2026-12-04 | Earnings diamonds at the date axis | `804f751` | series markers replaced by the `#elayer` HTML strip above the date axis (diamonds, tooltip per release) |
 | 2026-12-08 | Accounts (SQLite) | `9bc46c5` | `db.py` + `manage.py` + `login.html`; cookie sessions + API keys; per-user watchlist/settings/drawings; shared symbol catalog + market-data caches; legacy files imported into `luis` |
 | 2026-12-08 | Add symbols (WL-001) | `aef01cb` | "+" search box → `/api/search` (Yahoo) → `/api/watchlist/add` (catalog entry from chart meta); account line moved to the bottom of the watchlist; fix: last symbol/timeframe remembered again |
-| 2026-12-08 | Drag to reorder (WL-003) | (this commit) | mouse drag with drop line + `/api/watchlist/move` (`db.move_in_watchlist`, REAL `pos` midpoints) |
+| 2026-12-08 | Drag to reorder (WL-003) | `ef4b253` | mouse drag with drop line + `/api/watchlist/move` (`db.move_in_watchlist`, REAL `pos` midpoints) |
