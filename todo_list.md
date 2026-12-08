@@ -96,6 +96,8 @@ Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add
 
 **Proposal-1:** Luis runs `python3 manage.py user passwd luis` in his own terminal (asks twice, min. 8 characters, logs out every browser).
 
+**Update 2026-12-08 (Luis):** he had lost the generated password (it can't be read back: only the scrypt hash is stored). At his request the agent set a **short, weak test password he chose** (value not written anywhere in the repo). The generated one from the chat log no longer works. **Still open:** set a real password (`python3 manage.py user passwd luis --show`) **before** the app is reachable by anyone else (SHARE-001) or runs on a network.
+
 **Update 2026-12-08 (Luis):** First try failed (hidden typing, entries didn't match; the temp password still worked). Added `--show` (visible typing, one entry) and an eye button on the login page.
 
 ## FEATURE-001: Drawing tools (opened 2026-12-04, Luis)
