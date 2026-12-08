@@ -15,12 +15,7 @@ Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add
 **Proposal-1:** Hover a row → small "✕" at the right → removed at once (`DELETE /api/watchlist?id=`). The user's drawings for that symbol stay in the database, so re-adding it brings them back.
 **Proposal-2:** Right-click menu on the row (Remove, Move to top, later: Move to list…).
 
-## WL-003: Drag symbols to reorder; a single click opens the chart (opened 2026-12-08, Luis)
-
-**Situation:** Luis wants to move e.g. MSFT above SPY by clicking and dragging; a plain click keeps opening the chart.
-
-**Proposal-1:** Mouse down on a row + move > 5 px = drag (row follows, a line shows the drop position); less = click = open chart. On drop: the row gets `pos` = midpoint between its new neighbours (`watchlist.pos` is REAL for this), one small `POST /api/watchlist/move`. No library.
-**Proposal-2:** Same via the native HTML5 drag-and-drop API (less code, but the drag image looks less polished in Brave/Chrome).
+**Update 2026-12-08 (Luis):** Asked for explicitly: deleting stocks from the watchlist goes on the list (this item). Not built yet.
 
 ## WL-004: Several watchlists per user (opened 2026-12-08, Agent, optional)
 
@@ -28,6 +23,13 @@ Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add
 
 **Proposal-1:** Keep one list (simplest).
 **Proposal-2:** Named lists (e.g. "Core", "Crypto", "Ideas") with a switcher above the table; `watchlist` gets a `list_id`.
+
+## WL-005: Bigger search popup when adding symbols (opened 2026-12-08, Luis, later)
+
+**Situation:** The "+" search opens inline in the narrow watchlist panel. It works ("right now it's completely fine"), but a popup would show the results better (more room for names, exchange, type).
+
+**Proposal-1:** Centered popup (like TradingView's symbol search): wide input, results table with symbol · full name · type · exchange, filter chips (All / Stocks / ETFs / Crypto / FX / Indices), keyboard as today. Also opens by just starting to type on the chart.
+**Proposal-2:** Keep it in the panel but let it widen over the chart while open.
 
 ## DRAW-002: Agent drawing layer + live refresh (opened 2026-12-08, Agent)
 
@@ -261,4 +263,14 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 
 **Update 2026-12-08 (Luis):** "continue with the + button" → Proposal-1 built; also: move "log out"/profile to a small line at the bottom of the watchlist.
 **→ Solution (solved 2026-12-08):** "+" in the watchlist header opens a search box (Yahoo search, ↑/↓/Enter/click, Escape closes, "✓ in list" for symbols you have). Adding builds the catalog entry from Yahoo chart metadata (name, type, decimals from `priceHint`, clean id like `SAP.DE`→`SAP`), reuses existing entries, rejects tickers without a chart. Account line "Logged in as … · log out" at the bottom of the watchlist. Also fixed: the last symbol/timeframe weren't remembered (the localStorage line had slipped into a comment). Tested with a throwaway account: search, add (NVDA, SAP.DE, EURJPY=X), duplicate, bogus ticker, persists after reload, quotes appear at once, 0 console errors. Tradegate auto-ISIN (Proposal-2) not done. Commit `aef01cb`.
+
+## WL-003: Drag symbols to reorder; a single click opens the chart (opened 2026-12-08, Luis)
+
+**Situation:** Luis wants to move e.g. MSFT above SPY by clicking and dragging; a plain click keeps opening the chart.
+
+**Proposal-1:** Mouse down on a row + move > 5 px = drag (row follows, a line shows the drop position); less = click = open chart. On drop: the row gets `pos` = midpoint between its new neighbours (`watchlist.pos` is REAL for this), one small `POST /api/watchlist/move`. No library.
+**Proposal-2:** Same via the native HTML5 drag-and-drop API (less code, but the drag image looks less polished in Brave/Chrome).
+
+**Update 2026-12-08 (Luis):** "let's go for the reordering" → Proposal-1.
+**→ Solution (solved 2026-12-08):** Press on a row and move > 5 px = drag: the row follows the mouse (see-through), a blue line shows the drop spot, auto-scroll near the edges, Escape cancels; a plain click still opens the chart. Server `POST /api/watchlist/move {id, before}` changes only the moved row's `pos` (midpoint), renumbers when gaps get tiny. Tested with a throwaway account: last → top, first → end, Escape, click after drag doesn't open, persists after reload, 120 back-and-forth moves (renumber path), 0 console errors. Commit: (this commit).
 

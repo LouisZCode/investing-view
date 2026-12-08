@@ -83,6 +83,11 @@
   #results .res.in small { color:var(--up); }
   #results .msg { color:var(--dim); padding:6px; }
   #wlwrap { flex:1; overflow-y:auto; }
+  #wl { user-select:none; }
+  #wl tr.dragging { position:relative; z-index:2; background:#2a2e39; box-shadow:0 4px 12px rgba(0,0,0,.5); opacity:.75; }
+  #wl tr.drop-before td { box-shadow:inset 0 2px 0 var(--accent); }
+  #wl tr.drop-after td { box-shadow:inset 0 -2px 0 var(--accent); }
+  body.wl-drag, body.wl-drag * { cursor:grabbing !important; }
   #me { border-top:1px solid var(--line); padding:6px 12px; font-size:11px; color:var(--dim); display:flex; gap:6px; }
   #me a { color:var(--dim); margin-left:auto; cursor:pointer; text-decoration:underline; }
   #me a:hover { color:var(--text); }
@@ -501,6 +506,7 @@ setInterval(() => { renderPE(); renderE(); }, 500);   // rAF pauses in backgroun
 
 // ---------- watchlist
 function renderWatchlist() {
+  if (drag?.on) return;                           // don't rebuild the rows under a drag (quotes poll every 10 s)
   document.getElementById("wl").innerHTML = symbols.map(s => {
     const q = quotes[s.id] || {};
     return `<tr class="row ${s.id === state.id ? "sel" : ""}" data-id="${esc(s.id)}" title="${esc(s.name)} · ${q.src || ""}">
@@ -511,8 +517,53 @@ function renderWatchlist() {
   }).join("");
 }
 document.getElementById("wl").addEventListener("click", e => {
+  if (justDragged) return;                        // the mouseup of a drag is not a click
   const tr = e.target.closest("tr.row"); if (tr) select(tr.dataset.id, state.tf);
 });
+
+// ---------- reorder (WL-003): press on a row and move > 5 px = drag; less = a normal click (opens the chart)
+let drag = null, justDragged = false;
+const wlBody = document.getElementById("wl"), wlWrap = document.getElementById("wlwrap");
+function clearDropMarks() { wlBody.querySelectorAll(".drop-before, .drop-after").forEach(r => r.classList.remove("drop-before", "drop-after")); }
+function endDrag(commit) {
+  const d = drag; drag = null;
+  document.body.classList.remove("wl-drag");
+  if (!d?.on) return;
+  justDragged = true; setTimeout(() => justDragged = false, 0);
+  d.tr.classList.remove("dragging"); d.tr.style.transform = ""; clearDropMarks();
+  const from = symbols.findIndex(s => s.id === d.id);
+  if (commit && d.before !== undefined && d.before !== d.id && symbols[from + 1]?.id !== d.before
+      && !(d.before === null && from === symbols.length - 1)) {
+    const [s] = symbols.splice(from, 1);
+    const to = d.before === null ? symbols.length : symbols.findIndex(x => x.id === d.before);
+    symbols.splice(to, 0, s);
+    fetch("/api/watchlist/move", { method: "POST", body: JSON.stringify({ id: d.id, before: d.before }) })
+      .then(r => { if (!r.ok) throw new Error(r.status); })
+      .catch(e => { status("order not saved: " + e.message); fetch("/api/symbols").then(r => r.json()).then(l => { symbols = l; renderWatchlist(); }); });
+  }
+  renderWatchlist();
+}
+wlBody.addEventListener("mousedown", e => {
+  const tr = e.target.closest("tr.row");
+  if (tr && e.button === 0) drag = { id: tr.dataset.id, tr, y0: e.clientY, st0: wlWrap.scrollTop, on: false, before: undefined };
+});
+document.addEventListener("mousemove", e => {
+  if (!drag) return;
+  if (!drag.on) {
+    if (Math.abs(e.clientY - drag.y0) < 5) return;
+    drag.on = true; drag.tr.classList.add("dragging"); document.body.classList.add("wl-drag");
+  }
+  const wr = wlWrap.getBoundingClientRect();     // auto-scroll near the edges of a long list
+  if (e.clientY < wr.top + 36) wlWrap.scrollTop -= 8; else if (e.clientY > wr.bottom - 24) wlWrap.scrollTop += 8;
+  drag.tr.style.transform = `translateY(${e.clientY - drag.y0 + wlWrap.scrollTop - drag.st0}px)`;
+  const rows = [...wlBody.querySelectorAll("tr.row")].filter(r => r !== drag.tr);
+  const target = rows.find(r => { const b = r.getBoundingClientRect(); return e.clientY < b.top + b.height / 2; });
+  clearDropMarks();
+  drag.before = target ? target.dataset.id : null;
+  if (target) target.classList.add("drop-before"); else rows.at(-1)?.classList.add("drop-after");
+});
+document.addEventListener("mouseup", () => { if (drag) endDrag(true); });
+document.addEventListener("keydown", e => { if (e.key === "Escape" && drag?.on) endDrag(false); });
 
 // ---------- add symbols (WL-001): "+" -> search box -> Yahoo search -> click / Enter adds to the end of the list
 const addBtn = document.getElementById("add"), searchBox = document.getElementById("search"),

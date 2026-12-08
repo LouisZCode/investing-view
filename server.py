@@ -125,6 +125,8 @@ class Handler(SimpleHTTPRequestHandler):
                 db.add_to_watchlist(user["id"], d)
                 pool._quote_cache["t"] = 0                     # next /api/quotes includes the new symbol
                 return self._json(d)
+            if url.path == "/api/watchlist/move":         # body {"id": "<sid>", "before": "<sid>" | null (= end)}
+                return self._json(db.move_in_watchlist(user["id"], str(data.get("id", "")), data.get("before")))
             if url.path == "/api/settings":
                 if not isinstance(data, dict):
                     raise ValueError("settings must be a JSON object")

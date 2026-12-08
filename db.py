@@ -180,6 +180,30 @@ def add_to_watchlist(uid, d):
         con.execute("INSERT OR IGNORE INTO watchlist VALUES (?, ?, ?)", (uid, d["id"], (last if last is not None else -1) + 1))
 
 
+def move_in_watchlist(uid, sid, before=None):
+    """Move `sid` right before `before` (None = to the end). Only that row's `pos` changes (midpoint between its
+    new neighbours); the whole list is renumbered only when the gap gets too small. Returns the new id order."""
+    with connect() as con, tx(con):
+        pos = {r["symbol_id"]: r["pos"] for r in con.execute(
+            "SELECT symbol_id, pos FROM watchlist WHERE user_id = ? ORDER BY pos", (uid,))}
+        order = list(pos)
+        if sid not in pos or before == sid or (before is not None and before not in pos):
+            raise ValueError("unknown symbol in this watchlist")
+        order.remove(sid)
+        i = order.index(before) if before is not None else len(order)
+        order.insert(i, sid)
+        prev = pos[order[i - 1]] if i > 0 else None
+        nxt = pos[order[i + 1]] if i + 1 < len(order) else None
+        if prev is not None and nxt is not None and nxt - prev < 1e-6:
+            con.executemany("UPDATE watchlist SET pos = ? WHERE user_id = ? AND symbol_id = ?",
+                            [(float(k), uid, s) for k, s in enumerate(order)])
+        else:
+            new = (prev + nxt) / 2 if prev is not None and nxt is not None else \
+                  prev + 1 if prev is not None else nxt - 1 if nxt is not None else 0.0
+            con.execute("UPDATE watchlist SET pos = ? WHERE user_id = ? AND symbol_id = ?", (new, uid, sid))
+        return order
+
+
 def watched_symbols():
     """Every symbol on at least one watchlist (what the quote poller + scheduler fetch)."""
     with connect() as con:

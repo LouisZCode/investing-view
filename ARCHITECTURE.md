@@ -91,6 +91,7 @@ flowchart LR
 | GET | `/api/me` | `{username}` | |
 | GET | `/api/symbols` | this user's watchlist (symbol definitions, in order) | |
 | GET | `/api/search?q=<text>` | `[{yahoo, name, type, exchange, id}]` | Yahoo search (keyless), chartable types only; `id` set = already on this user's list |
+| POST | `/api/watchlist/move` | the new id order | body `{id, before}` (`before` = id or `null` = end); only that row's `pos` changes (midpoint of its new neighbours); renumbered 0,1,2… when the gap gets < 1e-6 |
 | POST | `/api/watchlist/add` | the symbol definition | body `{yahoo}`; reuses the catalog entry if that Yahoo ticker exists (keeps `live`), else builds one from Yahoo chart metadata (404 → 400 "Yahoo has no chart"); appended at the end; already listed = no change |
 | GET | `/api/candles?id=<id>&tf=<1m\|1h\|1W\|1M>` | `{id, tf, source, ticker, tz, fetched, bars[]}` | always a fresh Yahoo fetch; also written to `data/` |
 | GET | `/api/quotes` | array of quotes, one per symbol on **this user's** list | shared fetch of all watched symbols (8 parallel), **cached 10 s** |
@@ -236,6 +237,7 @@ loops:    every 10 s  pollQuotes → renderWatchlist + applyLive
 | `renderE()` (HTML layer `#elayer` over the chart) | orange **diamonds with "E"** on a strip 10 px above the date axis, x = `timeToCoordinate(bar)`; tooltip = result. The next date = dashed diamond, x by average bar spacing (`nextX`). Repaints only when the visible range / size changes |
 | `renderNextHeader()` | next date as text after the company name ("E Jan 27 '27 (est.)") |
 | "+" search (WL-001) | "+" in the watchlist header → search box; typing → 250 ms debounce → `/api/search` (stale answers dropped via `searchSeq`); ↑/↓ + Enter or click → `POST /api/watchlist/add` → append, open the chart, poll quotes. Already-listed results show "✓ in list" and just open the chart. Escape closes |
+| drag to reorder (WL-003) | mousedown on a row + move > 5 px = drag (row follows the mouse, see-through; blue line = drop spot; auto-scroll near the edges; Escape cancels); less = normal click = open chart (`justDragged` swallows the click after a drag). On drop: local reorder at once + `POST /api/watchlist/move`; on error the list is reloaded. `renderWatchlist` skips while dragging (quotes poll) |
 | account line | bottom of the watchlist panel: "Logged in as <name>" + "log out" |
 | startup | `GET /api/me` → no session = go to `/login.html`; fills the account line at the bottom of the watchlist. `pollQuotes` sends you to the login page on a 401 (session expired / password changed) |
 | `loadDrawings(id)` | on symbol change: clear, GET `/api/drawings`, shift to local time, `importJSON` |
@@ -298,3 +300,4 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 | 2026-12-04 | Earnings diamonds at the date axis | `804f751` | series markers replaced by the `#elayer` HTML strip above the date axis (diamonds, tooltip per release) |
 | 2026-12-08 | Accounts (SQLite) | `9bc46c5` | `db.py` + `manage.py` + `login.html`; cookie sessions + API keys; per-user watchlist/settings/drawings; shared symbol catalog + market-data caches; legacy files imported into `luis` |
 | 2026-12-08 | Add symbols (WL-001) | `aef01cb` | "+" search box → `/api/search` (Yahoo) → `/api/watchlist/add` (catalog entry from chart meta); account line moved to the bottom of the watchlist; fix: last symbol/timeframe remembered again |
+| 2026-12-08 | Drag to reorder (WL-003) | (this commit) | mouse drag with drop line + `/api/watchlist/move` (`db.move_in_watchlist`, REAL `pos` midpoints) |
