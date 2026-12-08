@@ -8,6 +8,21 @@
 
 Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add · WL-002 remove · WL-003 drag to reorder · WL-004 several watchlists (optional) · DRAW-002 agent drawing layer + live refresh · MCP-001 MCP server · MCP-002 API keys in the app · SHARE-001 friends' access · SEC-001 change the generated password.
 
+## HIST-001: Status + history for watchlist symbols and drawings (opened 2026-12-08, Luis)
+
+**Situation:** Removing a symbol today deletes its `watchlist` row. Its drawings already stay in the database, but nothing records that the symbol was ever on the list, when it was added or removed, or **who** did it (Luis in the browser, or an AI agent through the MCP). Luis wants:
+- every symbol to keep a **status** (active / removed); removed = **hidden** from the watchlist so it doesn't clutter the order, but never lost;
+- **drawings perpetual**: they outlive the symbol's removal and come back with it;
+- a **date + actor** for every change (user directly vs. agent via MCP, which agent).
+
+**Proposal-1 ⭐:** Soft delete + an append-only history table.
+- `watchlist` gets `status` (`active` | `removed`), `added_at`, `added_by`, `removed_at`, `removed_by`. Remove = status `removed` (hidden); re-add = `active` again (at the end, or its old spot).
+- New `events` table, never edited or deleted: `time, user_id, actor` (`user` or `agent:<key label>`), `via` (`web` | `mcp` | `cli`), `action` (`watchlist.add / remove / move`, `drawing.add / edit / delete`), `symbol`, `details` (JSON, e.g. the old and new position, or the full drawing before a delete).
+- Drawings: never deleted with a symbol (as now); a drawing deleted by hand is still in `events` → can be restored later.
+- Later UI: "Show removed (3)" under the watchlist to bring one back; a small history panel per symbol.
+**Proposal-2:** Only the status + date/actor columns on `watchlist` (no `events` table). Simpler, but keeps only the last add/remove per symbol, no history of moves or drawing changes.
+**Proposal-3:** Event log only, the watchlist rebuilt from events ("event sourcing"). Most complete, but much more code for the same result as Proposal-1.
+
 ## WL-004: Several watchlists per user (opened 2026-12-08, Agent, optional)
 
 **Situation:** Luis spoke of "creating the watchlists". Today each user has exactly one list. Not confirmed that several are wanted.
