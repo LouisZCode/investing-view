@@ -64,7 +64,9 @@
   #elayer .ed:hover::before { filter:brightness(1.25); }
   #legend .e { color:#f7a600; }
   #side { grid-column:2; grid-row:1 / 3; border-left:1px solid var(--line); background:var(--panel); overflow-y:auto; }
-  #side h3 { margin:0; padding:12px; font-size:13px; font-weight:600; border-bottom:1px solid var(--line); }
+  #side h3 { margin:0; padding:12px; font-size:13px; font-weight:600; border-bottom:1px solid var(--line); display:flex; align-items:baseline; }
+  #me { margin-left:auto; font-size:11px; font-weight:400; color:var(--dim); }
+  #me a { color:var(--dim); margin-left:6px; cursor:pointer; text-decoration:underline; }
   table { width:100%; border-collapse:collapse; }
   th { color:var(--dim); font-weight:400; text-align:right; padding:6px 10px; font-size:11px; position:sticky; top:0; background:var(--panel); }
   th:first-child, td:first-child { text-align:left; }
@@ -87,7 +89,7 @@
   </div>
   <div id="chart"><div id="legend"></div><div id="cv"></div><div id="pe"></div></div>
   <div id="side">
-    <h3>Watchlist</h3>
+    <h3>Watchlist<span id="me"></span></h3>
     <table>
       <thead><tr><th>Symbol</th><th>Last</th><th>Chg%</th><th>Ext</th></tr></thead>
       <tbody id="wl"></tbody>
@@ -554,17 +556,30 @@ function applyLive() {
 
 async function pollQuotes() {
   try {
-    const list = await fetch("/api/quotes").then(r => r.json());
+    const r = await fetch("/api/quotes");
+    if (r.status === 401) return location.href = "/login.html";   // session expired / logged out elsewhere
+    const list = await r.json();
     list.forEach(q => { if (!q.error) quotes[q.id] = q; });
     renderWatchlist(); applyLive();
     document.title = `${state.id} ${fmt(quotes[state.id]?.last, sym(state.id).decimals)} · investingview`;
   } catch (e) { status("quotes error: " + e.message); }
 }
 
+async function logout() {
+  await fetch("/api/logout", { method: "POST" });
+  location.href = "/login.html";
+}
+
 (async () => {
+  const me = await fetch("/api/me");
+  if (!me.ok) return location.href = "/login.html";
+  const meEl = document.getElementById("me"), out = document.createElement("a");
+  out.textContent = "log out"; out.onclick = logout;
+  meEl.append((await me.json()).username, out);
   mergeSettings(await fetch("/api/settings").then(r => r.json()).catch(() => ({})));
   applySettings();
   symbols = await fetch("/api/symbols").then(r => r.json());
+  if (!symbols.length) return status("watchlist is empty");
   if (!sym(state.id)) state.id = symbols[0].id;
   renderWatchlist();
   await select(state.id, TFS[state.tf] ? state.tf : "1h");

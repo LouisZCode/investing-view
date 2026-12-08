@@ -2,6 +2,75 @@
 
 > Situations carry their opened date. Solved entries move to the bottom section with their solved date. This file doubles as the project's work log. Never delete a situation; preserve thinking evolution.
 
+## ARCH-001: Personal multi-user app with accounts (opened 2026-12-08, Luis)
+
+**Situation:** Investing View becomes an app with accounts: Luis + maybe a couple of friends, each logs in and has their **own** watchlist, look and drawings. Each user can connect **their own agents** through an MCP server that reads *their* watchlist and draws on *their* symbols. The MCP is for the user's watchlist + drawings, not for driving the chart. Database: SQLite (personal project, no install), schema written so PostgreSQL stays possible later.
+
+Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add · WL-002 remove · WL-003 drag to reorder · WL-004 several watchlists (optional) · DRAW-002 agent drawing layer + live refresh · MCP-001 MCP server · MCP-002 API keys in the app · SHARE-001 friends' access · SEC-001 change the generated password.
+
+## WL-001: Search a stock and add it to the watchlist ("+" button) (opened 2026-12-08, Luis)
+
+**Situation:** Today symbols can only be added by editing a local `watchlist.json` + `manage.py import`. Luis wants to search a stock in the app and add it, e.g. with a "+" button. Supersedes FEATURE-002.
+
+**Proposal-1:** "+" in the watchlist header opens a search box; Yahoo's keyless search endpoint (`query1.finance.yahoo.com/v1/finance/search?q=`) returns matches (ticker, name, exchange, type) → click one → `POST /api/watchlist` adds it at the end. The catalog entry is built automatically (`id` = short ticker, `name`, `group` from the type, `decimals` 2, FX 5). Already in the catalog → reused.
+**Proposal-2:** Same, plus German listings get the Tradegate `live` ISIN automatically (Tradegate search by ticker/ISIN) so they're real-time like SXR8.
+
+## WL-002: Remove a symbol from the watchlist (opened 2026-12-08, Agent)
+
+**Situation:** Follows from WL-001: what is added must be removable.
+
+**Proposal-1:** Hover a row → small "✕" at the right → removed at once (`DELETE /api/watchlist?id=`). The user's drawings for that symbol stay in the database, so re-adding it brings them back.
+**Proposal-2:** Right-click menu on the row (Remove, Move to top, later: Move to list…).
+
+## WL-003: Drag symbols to reorder; a single click opens the chart (opened 2026-12-08, Luis)
+
+**Situation:** Luis wants to move e.g. MSFT above SPY by clicking and dragging; a plain click keeps opening the chart.
+
+**Proposal-1:** Mouse down on a row + move > 5 px = drag (row follows, a line shows the drop position); less = click = open chart. On drop: the row gets `pos` = midpoint between its new neighbours (`watchlist.pos` is REAL for this), one small `POST /api/watchlist/move`. No library.
+**Proposal-2:** Same via the native HTML5 drag-and-drop API (less code, but the drag image looks less polished in Brave/Chrome).
+
+## WL-004: Several watchlists per user (opened 2026-12-08, Agent, optional)
+
+**Situation:** Luis spoke of "creating the watchlists". Today each user has exactly one list. Not confirmed that several are wanted.
+
+**Proposal-1:** Keep one list (simplest).
+**Proposal-2:** Named lists (e.g. "Core", "Crypto", "Ideas") with a switcher above the table; `watchlist` gets a `list_id`.
+
+## DRAW-002: Agent drawing layer + live refresh (opened 2026-12-08, Agent)
+
+**Situation:** When an agent draws for a user, two problems appear: (1) the browser keeps drawings in memory and saves the whole array on every change, so a user edit would erase what the agent drew meanwhile; (2) the open chart doesn't notice the agent's new drawings.
+
+**Proposal-1:** Agent drawings live in their own `layer = 'agent'` row (column already in the `drawings` table). The chart shows both layers; the user's edits only write the `user` layer; the agent can clear/replace only its own. The browser checks a cheap `/api/drawings/rev?id=` every 2 s and reloads when it changed.
+**Proposal-2:** Same layer split, but agent drawings are read-only in the chart (can't be moved/deleted by hand) and get a small "🤖" in the tooltip.
+
+## MCP-001: MCP server per user for agents (opened 2026-12-08, Luis)
+
+**Situation:** Luis (and later friends) give their own agents access to *their* account: read the watchlist and prices, draw on any symbol. Supersedes INTEG-001.
+
+**Proposal-1:** `mcp_server.py` (stdio, Python stdlib, JSON-RPC by hand: no SDK dependency) that calls the running server's HTTP API with the user's API key (`IV_API_KEY` env). Tools: `list_watchlist`, `get_candles(id, tf)`, `get_quote`, `get_pe`, `get_earnings`, `list_drawings`, `draw_lines` / `draw_zone`, `clear_agent_drawings(id)`, later `add_to_watchlist`. Registered in the agent's `mcp.json` (pi, Claude Code, Claude Desktop). Needs DRAW-002 + the server running (OPS-001).
+**Proposal-2:** Same tools as an HTTP MCP endpoint inside `server.py` (`/mcp`, streamable HTTP + bearer key): no local script per agent, works for friends' agents on other machines too (with SHARE-001).
+
+## MCP-002: Create / revoke agent API keys in the app (opened 2026-12-08, Agent)
+
+**Situation:** Keys exist (`manage.py key add <user> <label>`, table `api_keys`), but friends can't run commands on Luis's Mac.
+
+**Proposal-1:** "Agents" section in a small account menu: create key (shown once, copy button), list (label, last used), revoke.
+**Proposal-2:** Keep it CLI-only while only Luis uses agents.
+
+## SHARE-001: How friends reach the app (opened 2026-12-08, Agent)
+
+**Situation:** The server listens on `127.0.0.1` only (this Mac). Friends need a way in, and their agents too. Data sources are free for personal use only (LEGAL-001): sharing with a few friends is still private use; a public site would not be.
+
+**Proposal-1:** Tailscale (private network between your devices and invited friends, free): bind to the Tailscale address, no public exposure, HTTPS via `tailscale serve`.
+**Proposal-2:** Each friend runs their own copy (git clone + `manage.py user add`); nothing shared, nothing exposed.
+**Proposal-3:** Cloudflare Tunnel to a private URL with Cloudflare Access login in front.
+
+## SEC-001: Change Luis's generated password (opened 2026-12-08, Agent)
+
+**Situation:** The account `luis` was created by the agent with a random password, which therefore appears in the chat log.
+
+**Proposal-1:** Luis runs `python3 manage.py user passwd luis` in his own terminal (asks twice, min. 8 characters, logs out every browser).
+
 ## FEATURE-001: Drawing tools (opened 2026-12-04, Luis)
 
 **Situation:** The core reason for the project: TradingView Basic caps drawings at 30 per chart (Luis had 960). We need trendline, horizontal line, rectangle (minimum), unlimited, saved locally, editable like the MAs (click → color + thickness).
@@ -28,6 +97,8 @@
 **Proposal-2:** A CLI `iv` (e.g. `iv candles NVDA 1W`, `iv zones set NVDA …`, `iv trade add …`) that reads/writes the same files, so no server is needed. Documented in this repo's `AGENTS.md` for the other agent.
 **Proposal-3:** Both (the CLI calls `pool.py` directly; the browser uses the API).
 
+**Update 2026-12-08 (Luis):** Direction changed: agents connect through an MCP server **per user** (read that user's watchlist, draw for them). Continued in MCP-001 + DRAW-002.
+
 ## FEATURE-008: Trade markers, position size and PnL (opened 2026-12-04, Luis)
 
 **Situation:** Mark exactly when/where Luis bought or sold, to see how he is doing: per trade the date, price, quantity, amount, **% of the portfolio at that moment**, and **PnL** (per trade + running, realized/unrealized).
@@ -41,6 +112,8 @@
 
 **Proposal-1:** Search box using Yahoo's search endpoint → append to `watchlist.json` via a new POST route. Tradegate `live` ISIN still entered manually.
 **Proposal-2:** Same, plus auto-lookup of the ISIN for German listings.
+
+**Update 2026-12-08 (Luis):** Now part of the accounts work: continued in WL-001 (search + "+" button), WL-002 (remove), WL-003 (drag to reorder).
 
 ## FEATURE-003: Editable MA period (opened 2026-12-04, Agent)
 
@@ -96,6 +169,8 @@
 **Proposal-1:** macOS LaunchAgent that starts it at login.
 
 **Update 2026-12-04:** More important now: the earnings/EPS scheduler (FEATURE-010) only runs while the server runs.
+
+**Update 2026-12-08:** Even more important with MCP-001: agents can only reach the account while the server runs.
 
 ## TEST-001: Post-market tag not verified live (opened 2026-12-04, Agent)
 
@@ -177,3 +252,8 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 ## DOCS-001: Project memory for future sessions (opened 2026-12-04, Luis)
 **Situation:** Need ARCHITECTURE, todo list, learnings and AGENTS.md so any session understands the project.
 **→ Solution (solved 2026-12-04):** `ARCHITECTURE.md` (system map + phase ledger), `todo_list.md` (this file), `LEARNINGS.md` (regrouped, dated), `AGENTS.md` (laws, preferences, decisions ledger), Manager + Context Masters installed with zero CMs + `cm-candidates.md`.
+
+## ACCT-001: Accounts: login + Luis's account + move his data into it (opened 2026-12-08, Luis)
+**Situation:** First step of ARCH-001: a real database and an account for Luis, so watchlist, look and drawings belong to a user, and agents can later get a key for that user.
+**→ Solution (solved 2026-12-08):** `db.py` (SQLite `data/iv.db`, stdlib: users with scrypt passwords, cookie sessions, API keys, shared symbol catalog, per-user watchlist/settings/drawings with a `layer` column for agents), `manage.py` (`user add/passwd/list/del`, `key add`, `import`), `static/login.html`, every `/api` route behind a session or `Authorization: Bearer` key, username + "log out" in the watchlist header. Account `luis` created; his 24 symbols (order kept) + settings imported (old files kept as backup, no longer read). Tested: redirect + 401 without login, wrong password, login/logout in the browser, two accounts fully separate (drawings, watchlist, quotes), API key auth, 0 console errors; test account deleted. Commit: (this commit).
+

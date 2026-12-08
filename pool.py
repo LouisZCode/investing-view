@@ -1,7 +1,5 @@
-"""Data pool: fetch candles + quotes for every symbol in your watchlist.json.
-
-watchlist.json is personal and gitignored. On first run it is created from
-watchlist.example.json.
+"""Data pool: fetch candles + quotes for every symbol on any user's watchlist (SQLite, see db.py).
+Market data is shared by all accounts; only watchlists, settings and drawings are per user.
 
 Sources (all free, no API key, personal use only, unofficial endpoints):
 - Yahoo Finance chart API  -> candles for all symbols, quotes, pre/post-market
@@ -16,7 +14,6 @@ import datetime
 import json
 import os
 import re
-import shutil
 import subprocess
 import time
 import urllib.error
@@ -24,6 +21,8 @@ import urllib.parse
 import urllib.request
 import threading
 from concurrent.futures import ThreadPoolExecutor
+
+import db
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(ROOT, "data")
@@ -51,20 +50,14 @@ STEP = {"1m": 60, "1h": 3600}
 MIN_STEP = {"1W": 6 * 86400, "1M": 27 * 86400}
 
 
-WATCHLIST = os.path.join(ROOT, "watchlist.json")
-WATCHLIST_EXAMPLE = os.path.join(ROOT, "watchlist.example.json")
-
-
 def load_symbols():
-    if not os.path.exists(WATCHLIST):
-        shutil.copyfile(WATCHLIST_EXAMPLE, WATCHLIST)
-        print("created watchlist.json from watchlist.example.json, edit it to add your symbols")
-    with open(WATCHLIST) as f:
-        return json.load(f)
+    """Every symbol on at least one user's watchlist (quotes + scheduler fetch these)."""
+    return db.watched_symbols()
 
 
 def symbol_by_id(sid):
-    return next((s for s in load_symbols() if s["id"] == sid), None)
+    """Any symbol in the shared catalog."""
+    return db.symbol(sid)
 
 
 def _get_json(url, timeout=15):

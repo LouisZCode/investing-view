@@ -3,9 +3,10 @@
 Minimal personal chart viewer: your watchlist + candles, free data, no account limits.
 
 ## Run
-    python3 server.py          # then open http://localhost:8765
+    python3 manage.py user add <name>   # once: create your account (asks for a password)
+    python3 server.py                   # then open http://localhost:8765 and log in
 
-On first start, `watchlist.json` is created from `watchlist.example.json`. Edit it to make the watchlist yours (it is gitignored, so your list stays on your machine), then reload the page.
+Every account has its own watchlist, look and drawings, stored in `data/iv.db` (SQLite, local, gitignored). New accounts start with the symbols in `watchlist.example.json`. Change your password: `python3 manage.py user passwd <name>`.
 
 Timeframes: **1m** (7 days) · **1h** (2 years) · **1W** · **1M** (full history).
 
@@ -13,7 +14,7 @@ Extended hours (US stocks/ETFs): watchlist **Last** = live price with a `pre`/`p
 
 Moving averages: **SMA 50 / SMA 200** (on by default) and **EMA 20 / EMA 50** (off), each with an on/off button in the top bar (remembered in the browser). The legend top-left shows their values, following the mouse. Calculated in the browser from the loaded candles, so they work on every timeframe and update live.
 
-**Customize the look:** click a candle or a moving-average line (or its name in the legend) to open a small panel: candles = up/down color, lines = color + thickness. Every change applies instantly and auto-saves to `settings.json` (local, gitignored), so it survives restarts. Delete `settings.json` to go back to the defaults.
+**Customize the look:** click a candle or a moving-average line (or its name in the legend) to open a small panel: candles = up/down color, lines = color + thickness. Every change applies instantly and auto-saves to your account, so it survives restarts and browser changes.
 
 **P/E column:** right of the price axis, for US stocks: P/E = price ÷ earnings per share of the last 4 quarters (SEC filings). Labels at 5x, 10x, 15x…, a badge for the current price and one that follows the cursor. Hover the "P/E" header for the EPS and quarter used. ETFs/FX/crypto show "n/a", loss-making companies "loss".
 
@@ -23,8 +24,8 @@ Moving averages: **SMA 50 / SMA 200** (on by default) and **EMA 20 / EMA 50** (o
 
 No dependencies (Python stdlib + vendored TradingView Lightweight Charts v5.3.0, Apache 2.0).
 
-## Your watchlist (`watchlist.json`)
-One entry per symbol, shown in this order:
+## Symbols (format)
+Adding symbols in the app is coming (WL-001). Until then: write them in a local `watchlist.json` (same format as `watchlist.example.json`, gitignored) and run `python3 manage.py import <name>`. It replaces that account's watchlist in this order and leaves its look and drawings alone. One entry per symbol:
 
 ```json
 {"id": "AAPL", "name": "Apple", "group": "us-stock", "yahoo": "AAPL", "decimals": 2}
@@ -42,13 +43,13 @@ One entry per symbol, shown in this order:
 ## Files
 | File | What |
 |---|---|
-| `watchlist.example.json` | Starter watchlist (copied to `watchlist.json` on first run) |
-| `watchlist.json` | **Your** watchlist (local only, gitignored) |
-| `settings.json` | **Your** chart look: candle colors, MA colors/thickness/on-off (local only, gitignored, auto-saved) |
-| `drawings/` | **Your** drawings, one file per symbol (local only, gitignored, auto-saved) |
+| `data/iv.db` | **Your** accounts, watchlists, look and drawings (SQLite, local only, gitignored). Back it up. |
+| `manage.py` | Accounts: `user add / passwd / list / del`, `key add` (agent key), `import` |
+| `db.py` | Database layer (stdlib `sqlite3`) |
+| `watchlist.example.json` | Starter watchlist for new accounts |
 | `pool.py` | Fetchers (Yahoo candles/quotes, Tradegate live). `python3 pool.py` = fill `data/` + print table. |
 | `server.py` | Local proxy + static server (browsers can't call Yahoo/Tradegate directly). |
-| `static/index.html` | Chart + watchlist UI. |
+| `static/index.html` | Chart + watchlist UI. `static/login.html` = login page. |
 | `data/` | Cached candles per symbol/timeframe (gitignored). |
 
 ## Data sources (personal use only, unofficial endpoints)

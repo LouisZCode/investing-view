@@ -1,8 +1,11 @@
 """Tiny local server (stdlib only). Browsers can't call Yahoo/Tradegate directly (CORS),
-so this proxies them and serves the page.
+so this proxies them and serves the page. Accounts: every /api route except /api/login needs a
+session cookie (browser) or an API key (agents, header "Authorization: Bearer iv_..."). See db.py.
 
-    python3 server.py        -> http://localhost:8765
+    python3 manage.py user add <name>   (once)
+    python3 server.py                   -> http://localhost:8765
 """
+import http.cookies
 import json
 import os
 import threading
@@ -10,60 +13,68 @@ import time
 import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
+import db
 import pool
 
 PORT = int(os.environ.get("PORT", 8765))
 STATIC = os.path.join(pool.ROOT, "static")
-SETTINGS = os.path.join(pool.ROOT, "settings.json")   # personal chart look, gitignored
-DRAWINGS = os.path.join(pool.ROOT, "drawings")        # personal drawings, one file per symbol, gitignored
+COOKIE = "iv_session"
 
 
-def read_json(path, default):
-    try:
-        with open(path) as f:
-            return json.load(f)
-    except FileNotFoundError:
-        return default
-
-
-def write_json(path, data):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"                                   # write-then-rename: never a half-written file
-    with open(tmp, "w") as f:
-        json.dump(data, f, indent=1)
-    os.replace(tmp, path)
-
-
-def drawings_path(sid):
-    """Only watchlist ids get a file (also blocks ../ paths)."""
+def known_symbol(sid):
     if not pool.symbol_by_id(sid):
         raise ValueError("unknown symbol")
-    return os.path.join(DRAWINGS, sid + ".json")
+    return sid
 
 
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=STATIC, **kw)
 
-    def _json(self, obj, code=200):
+    def _json(self, obj, code=200, cookie=None):
         body = json.dumps(obj).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
+    def _token(self):
+        c = http.cookies.SimpleCookie(self.headers.get("Cookie", ""))
+        return c[COOKIE].value if COOKIE in c else None
+
+    def _user(self):
+        """Logged-in browser (cookie) or agent (API key) -> {"id", "username"} or None."""
+        auth = self.headers.get("Authorization", "")
+        if auth.startswith("Bearer "):
+            return db.key_user(auth[7:].strip())
+        return db.session_user(self._token())
+
+    def _redirect(self, to):
+        self.send_response(302)
+        self.send_header("Location", to)
+        self.end_headers()
+
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
         q = dict(urllib.parse.parse_qsl(url.query))
+        user = self._user()
+        if url.path in ("/", "/index.html") and not user:
+            return self._redirect("/login.html")
+        if url.path.startswith("/api/") and not user:
+            return self._json({"error": "login required"}, 401)
         try:
+            if url.path == "/api/me":
+                return self._json({"username": user["username"]})
             if url.path == "/api/symbols":
-                return self._json(pool.load_symbols())
+                return self._json(db.watchlist(user["id"]))
             if url.path == "/api/settings":
-                return self._json(read_json(SETTINGS, {}))
+                return self._json(db.get_settings(user["id"]))
             if url.path == "/api/drawings":
-                return self._json(read_json(drawings_path(q.get("id", "")), []))
+                return self._json(db.get_drawings(user["id"], known_symbol(q.get("id", ""))))
             if url.path == "/api/fundamentals":
                 sym = pool.symbol_by_id(q.get("id", ""))
                 if not sym:
@@ -74,8 +85,9 @@ class Handler(SimpleHTTPRequestHandler):
                 if not sym:
                     return self._json({"error": "unknown symbol"}, 400)
                 return self._json(pool.fetch_earnings(sym))
-            if url.path == "/api/quotes":
-                return self._json(pool.fetch_all_quotes())
+            if url.path == "/api/quotes":                  # shared 10 s cache, filtered to this user's list
+                mine = {s["id"] for s in db.watchlist(user["id"])}
+                return self._json([x for x in pool.fetch_all_quotes() if x["id"] in mine])
             if url.path == "/api/candles":
                 sym = pool.symbol_by_id(q.get("id", ""))
                 tf = q.get("tf", "1h")
@@ -90,15 +102,28 @@ class Handler(SimpleHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         q = dict(urllib.parse.parse_qsl(url.query))
         try:
-            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+            data = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"null")
+            if url.path == "/api/login":
+                token = db.login(str(data.get("username", "")), str(data.get("password", "")))
+                if not token:
+                    time.sleep(1)                             # slows down password guessing
+                    return self._json({"error": "wrong username or password"}, 401)
+                return self._json({"ok": True}, cookie=f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={db.SESSION_DAYS * 86400}")
+            if url.path == "/api/logout":
+                if self._token():
+                    db.logout(self._token())
+                return self._json({"ok": True}, cookie=f"{COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0")
+            user = self._user()
+            if not user:
+                return self._json({"error": "login required"}, 401)
             if url.path == "/api/settings":
                 if not isinstance(data, dict):
                     raise ValueError("settings must be a JSON object")
-                write_json(SETTINGS, data)
+                db.put_settings(user["id"], data)
             elif url.path == "/api/drawings":
                 if not isinstance(data, list):
                     raise ValueError("drawings must be a JSON array")
-                write_json(drawings_path(q.get("id", "")), data)
+                db.put_drawings(user["id"], known_symbol(q.get("id", "")), data)
             else:
                 return self._json({"error": "not found"}, 404)
             return self._json({"ok": True})
@@ -120,6 +145,9 @@ def scheduler():
 
 
 if __name__ == "__main__":
+    db.init()
+    if not db.list_users():
+        print("no account yet: python3 manage.py user add <name>")
     print(f"investingview on http://localhost:{PORT}")
     threading.Thread(target=scheduler, daemon=True).start()
     ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()

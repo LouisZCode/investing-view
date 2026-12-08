@@ -8,23 +8,25 @@ Rules for any agent working in this repo. Read these first, in this order:
 
 ## Current goal (2026-12-04)
 A minimal, personal TradingView replacement with **no account limits** that doubles as the **canvas for Luis's finance LLM**.
-Done so far: watchlist, candles, extended hours, MAs, style panel, drawing engine (no toolbar), P/E column, earnings diamonds + hourly schedule.
-Next candidates (Luis picks): FEATURE-007 LLM-drawn buy zones (waits for his formulas) · INTEG-001 access from other folders · FEATURE-008 trade markers + PnL · OPS-001 autostart (the scheduler only runs while the server runs).
+Done so far: watchlist, candles, extended hours, MAs, style panel, drawing engine (no toolbar), P/E column, earnings diamonds + hourly schedule, **accounts** (SQLite, login, per-user watchlist/settings/drawings).
+Direction (2026-12-08): a **personal multi-user app**: Luis + maybe a few friends, each with their own watchlist, drawings and agents. Agents connect through an **MCP server per user** (API key) to read that user's watchlist and draw on their symbols.
+Next candidates (Luis picks): WL-001/002/003 watchlist editing (search + add, remove, drag) · DRAW-002 agent drawing layer · MCP-001 MCP server · OPS-001 autostart · FEATURE-007 buy zones (waits for his formulas) · FEATURE-008 trades + PnL.
 The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs any manual UX himself.
 
 ## Project laws
 1. **No dependencies.** Backend = Python stdlib only. Frontend = one `static/index.html` + vendored Lightweight Charts. No npm, no build step, no CDN at runtime.
-2. **Personal files never reach git.** `watchlist.json`, `settings.json`, `drawings/`, `data/` are gitignored. The repo ships only `watchlist.example.json` + defaults in code. Before every push: `git check-ignore watchlist.json settings.json drawings/x.json`. Tests that create drawings must remove them afterwards (Luis's real `drawings/` lives in the same folder).
+2. **Personal data never reaches git.** All user data lives in `data/iv.db` (SQLite); `data/` and the legacy `watchlist.json`, `settings.json`, `drawings/` are gitignored. The repo ships only `watchlist.example.json` + defaults in code. Before every push: `git check-ignore data/iv.db watchlist.json settings.json drawings/x.json`. **Tests use a throwaway account** (`manage.py user add ivtest`, then `user del ivtest`), never Luis's account; never print or commit passwords/API keys.
 3. **The repo is public.** No personal watchlist (the list itself), keys, or account data in tracked files. Single well-known tickers as test examples in docs are fine.
 4. **Personal use only.** Data comes from unofficial endpoints (Yahoo, Tradegate, Nasdaq) plus the official SEC EDGAR API (needs a real contact email in the User-Agent, read at runtime from local `git config user.email`, never committed). Keep request rates gentle (quotes cached 10 s server-side). Never add a paid/licensed library that forbids personal use (TradingView Advanced Charts is NOT allowed).
 5. **TradingView semantics for the watchlist.** Chg% = regular-session day change; Ext = extended-hours move only, empty during regular hours. Don't "fix" this into a total change.
-6. **Settings are data, not code.** User-visible look (colors, thickness, on/off) goes into `DEFAULTS` + `settings.json` via the panel, never hard-coded per user.
+6. **Settings are data, not code.** User-visible look (colors, thickness, on/off) goes into `DEFAULTS` + the user's `settings` row via the panel, never hard-coded per user.
+10. **Everything per user goes through `db.py`.** Every `/api` data route acts on the authenticated user (`user["id"]`); market data (quotes, candles, EPS, earnings) stays shared. Schema changes = `CREATE TABLE IF NOT EXISTS` / additive only, never drop user data without Luis's OK.
 7. **Test in the browser before claiming done.** Restart the server (`kill $(lsof -ti :8765)`, then `python3 server.py`), load the page, check the console for errors, verify the feature. Numbers in reports must come from the running app or files, not memory.
 8. **Doc law.** A change that alters how the system works updates `ARCHITECTURE.md` in the same commit. A new trap/quirk goes to `LEARNINGS.md` (dated). A finished situation moves to Solved in `todo_list.md` with date + commit.
 9. **No CLAUDE.md with content.** Rules live here.
 
 ## Owner preferences (Luis)
-- Candles: **up = red, down = green** (buys great companies when they fall). Stored in his local `settings.json`, not in defaults.
+- Candles: **up = red, down = green** (buys great companies when they fall). Stored in his account's settings, not in defaults.
 - Moving averages in **blue** tones. SMA 50 / SMA 200 on by default.
 - Timeframes used: 1m, 1h, 1W, 1M.
 - Workflow: explain first, present numbered proposals, wait for approval; then implement, test, commit + push.
@@ -45,6 +47,7 @@ The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs a
 | 2026-12-04 | Drawing engine = `lightweight-charts-drawing` 0.11.2 (MIT), vendored; drawings per symbol in local `drawings/<id>.json`, shared across timeframes, UTC times | Free, 86 TV-style tools, no deps; same "local file" model as watchlist/settings |
 | 2026-12-04 | P/E column beside the price axis = price ÷ current TTM diluted EPS (SEC EDGAR); current data only, reference only | Luis wants to see the multiple at each price to judge how much cheaper a buy is; SEC is free/official, Yahoo P/E needs a crumb (429) |
 | 2026-12-04 | Earnings: SEC 8-K dates + Nasdaq results/next date, hourly scheduler inside `server.py`, P/E stays on SEC GAAP (adjusted EPS only shown as the earnings result) | Luis: "E" markers + knowing when to refresh the P/E; one process, no cron |
+| 2026-12-08 | Accounts on **SQLite** (stdlib `sqlite3`, `data/iv.db`), not PostgreSQL; login with cookie sessions, API keys for agents; shared market data, per-user watchlist/settings/drawings | Luis: personal project for him + a few friends, each with their own agents via MCP; SQLite keeps "no dependencies" |
 
 ## Manager & Context Masters organization (installed 2026-12-04)
 

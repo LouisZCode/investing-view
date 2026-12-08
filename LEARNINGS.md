@@ -60,6 +60,9 @@
 ## Dev & ops
 
 ### 2026-12-04
+- (2026-12-08) Python `sqlite3`: `with con:` only commits/rolls back, it does **not close** the connection. We open with `isolation_level=None` (autocommit) and wrap multi-statement writes in `BEGIN IMMEDIATE … COMMIT` (`db.tx`).
+- (2026-12-08) Playwright MCP fails with `ECONNREFUSED 127.0.0.1:9223` when Brave-Pi isn't running → `~/.pi/agent/playwright-brave/launch_brave.sh`, wait ~4 s.
+- (2026-12-08) `manage.py user add` without a terminal (agent shell) can't prompt → it prints a random password. That password then sits in the agent's chat log: the owner should change it with `manage.py user passwd`.
 - `pkill -f "python3 server.py"` misses the server on Homebrew Python (the process shows as `Python server.py`). Use `kill $(lsof -ti :8765)`.
 - Lightweight Charts `timeScale().logicalToCoordinate(L)` returns **0 for a fractional logical index**; whole indexes (also beyond the last bar) work → interpolate between `floor(L)` and `floor(L)+1`.
 - `typeof x` does NOT protect against a `let` in its temporal dead zone (still a ReferenceError). Functions defined early may use later `let`s only if they are first called after the declaration ran.

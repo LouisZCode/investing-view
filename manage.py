@@ -1,0 +1,89 @@
+"""Accounts on the command line (stdlib only).
+
+    python3 manage.py user add <name>        create an account (asks for a password; without a terminal it prints a random one)
+    python3 manage.py user passwd <name>     change the password (logs out every browser)
+    python3 manage.py user list
+    python3 manage.py user del <name>
+    python3 manage.py key add <name> <label> create an API key for an agent (MCP-001); shown once
+    python3 manage.py import <name>          watchlist.json -> <name>'s watchlist (replaces it, keeps the order);
+                                             settings.json / drawings/ only where <name> has none yet (never overwrites)
+
+New accounts start with the watchlist from watchlist.example.json.
+"""
+import getpass
+import glob
+import json
+import os
+import secrets
+import sys
+
+import db
+
+ROOT = db.ROOT
+
+
+def _password():
+    if sys.stdin.isatty():
+        while True:
+            a = getpass.getpass("password: ")
+            if len(a) >= 8 and a == getpass.getpass("again: "):
+                return a, False
+            print("min. 8 characters, both entries equal")
+    return secrets.token_urlsafe(12), True
+
+
+def _read(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return default
+
+
+def import_files(name):
+    """watchlist.json (replaces the list) + settings.json / drawings/*.json only where the user has none yet."""
+    uid = db.user_id(name)
+    wl = _read(os.path.join(ROOT, "watchlist.json"), None)
+    if wl:
+        db.set_watchlist(uid, wl)
+    st = _read(os.path.join(ROOT, "settings.json"), None)
+    st = st if st and not db.get_settings(uid) else None
+    if st:
+        db.put_settings(uid, st)
+    n = 0
+    for p in glob.glob(os.path.join(ROOT, "drawings", "*.json")):
+        sid = os.path.basename(p)[:-5]
+        if db.symbol(sid) and not db.get_drawings(uid, sid):
+            db.put_drawings(uid, sid, _read(p, []))
+            n += 1
+    print(f"imported into {name}: watchlist {len(wl) if wl else 0} symbols, settings {'yes' if st else 'kept'}, drawings {n} symbols")
+
+
+def main(a):
+    db.init()
+    if a[:2] == ["user", "add"] and len(a) == 3:
+        pw, generated = _password()
+        uid = db.add_user(a[2], pw)
+        db.set_watchlist(uid, _read(os.path.join(ROOT, "watchlist.example.json"), []))
+        print(f"user {a[2]} created" + (f", password: {pw}  (change it: python3 manage.py user passwd {a[2]})" if generated else ""))
+    elif a[:2] == ["user", "passwd"] and len(a) == 3:
+        pw, generated = _password()
+        db.set_password(a[2], pw)
+        print("password changed" + (f": {pw}" if generated else ""))
+    elif a[:2] == ["user", "list"]:
+        for u in db.list_users():
+            print(f"{u['id']:>3}  {u['username']:20} {u['symbols']} symbols")
+    elif a[:2] == ["user", "del"] and len(a) == 3:
+        db.delete_user(a[2])
+        print(f"user {a[2]} deleted (watchlist, settings, drawings, keys, sessions)")
+    elif a[:2] == ["key", "add"] and len(a) == 4:
+        print(db.add_api_key(a[2], a[3]))
+    elif a[:1] == ["import"] and len(a) == 2:
+        import_files(a[1])
+    else:
+        print(__doc__)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

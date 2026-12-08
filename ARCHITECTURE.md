@@ -1,7 +1,7 @@
 # ARCHITECTURE — Investing View
 
 > Read this first in any new session. Status/backlog: `todo_list.md`. Discoveries & decisions: `LEARNINGS.md`.
-> Last updated: 2026-12-04.
+> Last updated: 2026-12-08.
 
 ## 1. What it is
 
@@ -26,12 +26,12 @@ flowchart LR
         API["HTTP handler<br/>/api/*  +  static files"]
         POOL["pool.py<br/>fetch + normalize"]
     end
-    subgraph Local["Local files (gitignored)"]
-        WL["watchlist.json"]
-        ST["settings.json"]
-        DR["drawings/&lt;id&gt;.json"]
-        DATA["data/*.json"]
+    subgraph Local["Local, gitignored (data/)"]
+        DB["iv.db (SQLite, db.py)<br/>users · sessions · api_keys · symbols<br/>watchlist · settings · drawings (per user)"]
+        DATA["data/*.json (cache)"]
     end
+    CLI["manage.py<br/>user add / passwd / key add / import"] --> DB
+    AGENT["Agent (MCP-001, planned)<br/>Bearer API key"] -.-> API
     subgraph Ext["Free data sources (unofficial)"]
         Y["Yahoo Finance<br/>chart API"]
         TG["Tradegate<br/>refresh.php"]
@@ -39,6 +39,7 @@ flowchart LR
         NQ["Nasdaq api<br/>next date + results"]
     end
 
+    UI -- "POST /api/login (cookie)" --> API
     UI -- "GET /api/symbols, /api/candles, /api/quotes" --> API
     UI -- "GET/POST /api/settings, /api/drawings" --> API
     API --> POOL
@@ -47,52 +48,74 @@ flowchart LR
     POOL -- "diluted EPS, quarterly; earnings dates" --> SEC
     POOL -- "next earnings date, last 4 results" --> NQ
     SCHED["scheduler thread<br/>(hourly, in server.py)"] --> POOL
-    POOL --> WL
+    POOL -- "symbol catalog, watched symbols" --> DB
     POOL -- "writes (not read yet)" --> DATA
-    API --> ST
-    API --> DR
+    API -- "auth + per-user data" --> DB
     UI --> LWC
     LCD --> LWC
 ```
 
 **Why a server at all?** Browsers block direct calls to Yahoo/Tradegate (CORS). `server.py` is a thin local proxy that also serves the page.
 
+**Accounts (since 2026-12-08).** Personal project for Luis + maybe a few friends, each with their own agents. Every user has their own watchlist, settings and drawings in SQLite (`data/iv.db`). **Market data is shared**: one quote cache and one earnings/EPS cache for all users; the symbol catalog (`symbols` table) is shared too, so a symbol is fetched once no matter how many users watch it.
+
 ## 3. Files
 
 | File | Tracked in git | Role |
 |---|---|---|
-| `server.py` | ✅ | HTTP server: static files + `/api/*` routes. Reads/writes `settings.json` (atomic write-then-rename). |
+| `server.py` | ✅ | HTTP server: static files + `/api/*` routes, login (cookie) / API-key auth, hourly scheduler thread. |
+| `db.py` | ✅ | SQLite store (stdlib `sqlite3`): schema, scrypt passwords, sessions, API keys, catalog, per-user watchlist/settings/drawings. |
+| `manage.py` | ✅ | Account CLI: `user add/passwd/list/del`, `key add`, `import` (old files → an account). |
+| `static/login.html` | ✅ | Login form → `POST /api/login` → `/`. |
 | `pool.py` | ✅ | All data logic: Yahoo + Tradegate fetchers, bar normalization, session tagging, quote math. `python3 pool.py` = CLI smoke test. |
 | `static/index.html` | ✅ | The whole frontend (HTML + CSS + JS in one file). |
 | `static/vendor/lightweight-charts-5.3.0.js` | ✅ | Chart engine, vendored (no CDN at runtime). |
 | `static/vendor/lightweight-charts-drawing-0.11.2.js` (+ `LICENSE-…txt`) | ✅ | Drawing engine (86 TradingView-style tools), UMD build → global `LightweightChartsDrawing`. |
 | `docs/vendor/lightweight-charts-drawing/` | ✅ | The plugin's own guide for agents (SKILL.md, API, drawing model, tool list, CHANGELOG), matching v0.11.2. Read before drawing work. |
-| `watchlist.example.json` | ✅ | Starter watchlist (5 generic symbols). Copied to `watchlist.json` on first run. |
-| `watchlist.json` | ❌ personal | **Your** symbols + their data sources. |
-| `settings.json` | ❌ personal | **Your** chart look (candle colors, MA color/thickness/on-off). Auto-saved by the UI. |
-| `drawings/` | ❌ personal | **Your** drawings, one `<id>.json` per symbol (shared by all timeframes). Auto-saved. |
-| `data/` | ❌ cache | Last fetched candles per `<id>_<tf>.json`. Currently write-only (see `todo_list.md` PERF-001). |
+| `watchlist.example.json` | ✅ | Starter watchlist (5 generic symbols) for every new account. |
+| `data/iv.db` (+ `-wal`, `-shm`) | ❌ personal | **The database**: accounts + every user's watchlist, settings, drawings. Back it up. |
+| `watchlist.json` / `settings.json` / `drawings/` | ❌ personal | **Legacy** (before accounts). No longer read by the app; only `manage.py import` reads them. |
+| `data/*.json` | ❌ cache | Last fetched candles per `<id>_<tf>.json` (write-only, PERF-001) + `earnings.json`. |
 | `README.md` | ✅ | User-facing: how to run, watchlist format. |
 | `ARCHITECTURE.md` / `todo_list.md` / `LEARNINGS.md` | ✅ | Project memory: how it works / what's next / what we learned. |
 
 ## 4. HTTP API (`server.py`)
 
+**Auth:** every `/api/*` route except login/logout needs a logged-in user: browser = cookie `iv_session` (HttpOnly, SameSite=Lax, 30 days); agents = header `Authorization: Bearer iv_…` (API key from `manage.py key add`). No user → `401 {"error": "login required"}`; `/` without a session → `302 /login.html`. Data routes act on **that user's** rows.
+
 | Method | Path | Returns | Notes |
 |---|---|---|---|
-| GET | `/` , `/vendor/*` | static files from `static/` | |
-| GET | `/api/symbols` | watchlist array | creates `watchlist.json` from the example if missing |
+| GET | `/` , `/vendor/*`, `/login.html` | static files from `static/` | `/` redirects to the login page without a session |
+| POST | `/api/login` | `{ok:true}` + `Set-Cookie` | body `{username, password}`; wrong → 401 after a 1 s delay |
+| POST | `/api/logout` | `{ok:true}`, cookie cleared | deletes the session row |
+| GET | `/api/me` | `{username}` | |
+| GET | `/api/symbols` | this user's watchlist (symbol definitions, in order) | |
 | GET | `/api/candles?id=<id>&tf=<1m\|1h\|1W\|1M>` | `{id, tf, source, ticker, tz, fetched, bars[]}` | always a fresh Yahoo fetch; also written to `data/` |
-| GET | `/api/quotes` | array of quotes, one per watchlist symbol | 8 parallel fetches, **cached 10 s** server-side |
-| GET | `/api/settings` | `settings.json` content or `{}` | |
+| GET | `/api/quotes` | array of quotes, one per symbol on **this user's** list | shared fetch of all watched symbols (8 parallel), **cached 10 s** |
+| GET | `/api/settings` | this user's settings or `{}` | |
 | GET | `/api/fundamentals?id=<id>` | `{eps, quarters[{end, eps}], entity, concept, source, pending}` or `{eps: null, reason}` | trailing-12-month diluted EPS from SEC EDGAR, cached 12 h in memory (6 h while `pending`) |
 | GET | `/api/earnings?id=<id>` | `{past[{date, eps?, forecast?, surprise?, quarter?}], next{date, estimated, when, forecast, quarter} \| null, fetched}` | from `data/earnings.json`, refetched when due |
 | POST | `/api/settings` | `{ok:true}` | body = full settings object; must be a JSON object |
-| GET | `/api/drawings?id=<id>` | array of drawings or `[]` | id must be in the watchlist (blocks `../` paths) |
-| POST | `/api/drawings?id=<id>` | `{ok:true}` | body = full array for that symbol (atomic write) |
+| GET | `/api/drawings?id=<id>` | this user's drawings for the symbol or `[]` | id must be in the symbol catalog |
+| POST | `/api/drawings?id=<id>` | `{ok:true}` | body = full array for that symbol (layer `user`); `[]` deletes the row |
+
+Candles / fundamentals / earnings accept any symbol in the shared catalog (not only the user's own list).
 
 ## 5. Data model
 
-### Watchlist entry (`watchlist.json`)
+### Database (`data/iv.db`, schema in `db.py`)
+| Table | Key | Content |
+|---|---|---|
+| `users` | `id`, `username` (unique, case-insensitive) | `pw_hash` = `scrypt$<salt>$<hash>` (n=2^14, r=8, p=1) |
+| `sessions` | sha256(cookie token) | `user_id`, `expires` (30 days); cleaned on each login |
+| `api_keys` | sha256(key) | `user_id`, `name`, `last_used`; key shown once at creation (`iv_…`) |
+| `symbols` | `id` | `def` = the symbol definition JSON below (shared catalog) |
+| `watchlist` | (`user_id`, `symbol_id`) | `pos` (REAL, display order; REAL so drag-reorder can insert between two rows) |
+| `settings` | `user_id` | `data` = settings JSON |
+| `drawings` | (`user_id`, `symbol_id`, `layer`) | `data` = the plugin array; `layer` = `user` (browser) or `agent` (reserved for MCP-001, so agent and user never overwrite each other) |
+WAL mode (browser + scheduler + agents read while one writes). Passwords/tokens/keys are never stored in clear text.
+
+### Symbol definition (`symbols.def`, also the format of `watchlist.example.json`)
 ```json
 {"id": "EXS1", "name": "iShares Core DAX UCITS (Xetra)", "group": "de-etf",
  "yahoo": "EXS1.DE", "decimals": 2, "live": {"source": "tradegate", "isin": "DE0005933931"}}
@@ -117,14 +140,14 @@ flowchart LR
 | `src` | `"yahoo"` or `"tradegate"` |
 | `time` | UTC seconds of `last` |
 
-### Settings (`settings.json`)
+### Settings (`settings` table, per user)
 ```json
 {"candles": {"up": "#ef5350", "down": "#26a69a"},
  "mas": {"sma50": {"on": true, "color": "#42a5f5", "width": 2}, "sma200": {...}, "ema20": {...}, "ema50": {...}}}
 ```
 Defaults live in `index.html` (`DEFAULTS`); the file only overrides. Missing keys fall back to defaults.
 
-### Drawings (`drawings/<id>.json`)
+### Drawings (`drawings` table, per user + symbol + layer)
 The plugin's own `Drawing` format (see `docs/vendor/lightweight-charts-drawing/references/drawing-model.md`), e.g.
 ```json
 [{"id": "dw_mx94iz7n_4935d", "kind": "trend-line",
@@ -206,6 +229,7 @@ loops:    every 10 s  pollQuotes → renderWatchlist + applyLive
 | `loadEarnings(id)` / `setEarningsMarkers()` | maps each `past` date to a bar (intraday = first bar of that day, 1W/1M = the bar containing it) → `eByTime` (bar time → releases). `renderLegend` appends `E <date> · EPS a vs f est. (+s%)` when the crosshair is on that bar |
 | `renderE()` (HTML layer `#elayer` over the chart) | orange **diamonds with "E"** on a strip 10 px above the date axis, x = `timeToCoordinate(bar)`; tooltip = result. The next date = dashed diamond, x by average bar spacing (`nextX`). Repaints only when the visible range / size changes |
 | `renderNextHeader()` | next date as text after the company name ("E Jan 27 '27 (est.)") |
+| startup | `GET /api/me` → no session = go to `/login.html`; shows the username + "log out" in the watchlist header. `pollQuotes` sends you to the login page on a 401 (session expired / password changed) |
 | `loadDrawings(id)` | on symbol change: clear, GET `/api/drawings`, shift to local time, `importJSON` |
 | `drawings.on("change")` | debounced 400 ms POST per symbol; `pagehide` sends pending saves via `sendBeacon` |
 
@@ -237,14 +261,18 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 | Add a timeframe | `pool.py` `TIMEFRAMES` (+ `ALIGN`/`STEP` or `MIN_STEP`) and `TFS` in `index.html` |
 | Add an indicator | `index.html`: entry in `MAS` + `DEFAULTS.mas`; reuse `setMAs`/`applyMA` pattern |
 | Add a user setting | `DEFAULTS` + `mergeSettings` + a row in `openPanel` → auto-saved |
-| Add an API route | `server.py` `do_GET` / `do_POST` (use `read_json` / `write_json`) |
+| Add an API route | `server.py` `do_GET` / `do_POST`; per-user data via `user["id"]` + a function in `db.py` |
+| Add a per-user table | `db.py` `SCHEMA` (`CREATE TABLE IF NOT EXISTS`, runs on every start) + accessors |
 | Add drawing UI (toolbar, style panel) | `index.html`: call `drawings.setTool(kind)` / `drawings.update(...)`; tool kinds in `docs/vendor/lightweight-charts-drawing/references/tools.md` |
 
 ## 10. Operations
 
+- First time: `python3 manage.py user add <name>` (asks for a password). Moving from the old files: `python3 manage.py import <name>`.
 - Start: `python3 server.py` (port via `PORT=…`). Logs to stdout.
+- Accounts: `python3 manage.py user list | passwd <name> | del <name>`; agent key: `python3 manage.py key add <name> <label>`.
+- Backup: copy `data/iv.db` (all accounts + drawings) while the server is stopped, or `sqlite3 data/iv.db ".backup x.db"`.
 - Restart: `kill $(lsof -ti :8765)` then start again (`pkill -f` misses Homebrew Python, see LEARNINGS).
-- Reset look: delete `settings.json`. Reset watchlist: delete `watchlist.json` (re-created from example).
+- Reset a user's look: `sqlite3 data/iv.db "DELETE FROM settings WHERE user_id=…"`.
 - Smoke test data layer: `python3 pool.py`.
 - Repo: https://github.com/LouisZCode/investing-view (public; personal files are gitignored).
 
@@ -260,3 +288,4 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 | 2026-12-04 | P/E column (v1, trial) | `e3f5f72` | `pool.fetch_eps` (SEC EDGAR) → `/api/fundamentals`; `#pe` column beside the price axis showing price ÷ TTM EPS; chart moved into `#cv` |
 | 2026-12-04 | Earnings markers + schedule | `9f05961` | `fetch_earnings` (SEC 8-K 2.02 + Nasdaq) → `data/earnings.json` + `/api/earnings`; hourly `scheduler` thread in `server.py`; `pending` 10-Q detection; "E" markers, legend result, next date; P/E quarter note |
 | 2026-12-04 | Earnings diamonds at the date axis | `804f751` | series markers replaced by the `#elayer` HTML strip above the date axis (diamonds, tooltip per release) |
+| 2026-12-08 | Accounts (SQLite) | (this commit) | `db.py` + `manage.py` + `login.html`; cookie sessions + API keys; per-user watchlist/settings/drawings; shared symbol catalog + market-data caches; legacy files imported into `luis` |
