@@ -88,6 +88,15 @@
   #wl tr.drop-before td { box-shadow:inset 0 2px 0 var(--accent); }
   #wl tr.drop-after td { box-shadow:inset 0 -2px 0 var(--accent); }
   body.wl-drag, body.wl-drag * { cursor:grabbing !important; }
+  #wl td.last { position:relative; }
+  #wl .del { position:absolute; right:4px; top:50%; transform:translateY(-50%); display:none; width:20px; height:20px;
+             border:0; border-radius:3px; background:#2a2e39; color:var(--dim); font-size:12px; line-height:20px; padding:0; cursor:pointer; }
+  #wl tr.row:hover .del { display:block; }
+  #wl .del:hover { color:#fff; background:#ef5350; }
+  body.wl-drag #wl .del { display:none !important; }
+  #undo { border-top:1px solid var(--line); padding:6px 12px; font-size:12px; display:flex; gap:8px; align-items:center; background:#1e222d; }
+  #undo[hidden] { display:none; }
+  #undo a { margin-left:auto; color:var(--accent); cursor:pointer; font-weight:600; }
   #me { border-top:1px solid var(--line); padding:6px 12px; font-size:11px; color:var(--dim); display:flex; gap:6px; }
   #me a { color:var(--dim); margin-left:auto; cursor:pointer; text-decoration:underline; }
   #me a:hover { color:var(--text); }
@@ -122,6 +131,7 @@
       <thead><tr><th>Symbol</th><th>Last</th><th>Chg%</th><th>Ext</th></tr></thead>
       <tbody id="wl"></tbody>
     </table></div>
+    <div id="undo" hidden><span id="undo-t"></span><a id="undo-a">Undo</a></div>
     <div id="me"></div>
   </div>
 </div>
@@ -513,11 +523,13 @@ function renderWatchlist() {
       <td><b>${s.id}</b>${q.src === "tradegate" ? '<span class="rt">RT</span>' : ""}</td>
       <td>${q.session ? `<span class="tag ${q.session}">${q.session}</span>` : ""}${fmt(q.last, s.decimals)}</td>
       <td class="${cls(q.chg)}">${pct(q.chg)}</td>
-      <td class="${cls(q.ext_chg)}">${pct(q.ext_chg)}</td></tr>`;
+      <td class="last ${cls(q.ext_chg)}">${pct(q.ext_chg)}<button class="del" title="remove ${esc(s.id)} from the watchlist">✕</button></td></tr>`;
   }).join("");
 }
 document.getElementById("wl").addEventListener("click", e => {
   if (justDragged) return;                        // the mouseup of a drag is not a click
+  const del = e.target.closest(".del");
+  if (del) return removeSymbol(del.closest("tr.row").dataset.id);
   const tr = e.target.closest("tr.row"); if (tr) select(tr.dataset.id, state.tf);
 });
 
@@ -544,6 +556,7 @@ function endDrag(commit) {
   renderWatchlist();
 }
 wlBody.addEventListener("mousedown", e => {
+  if (e.target.closest(".del")) return;           // the ✕ never starts a drag
   const tr = e.target.closest("tr.row");
   if (tr && e.button === 0) drag = { id: tr.dataset.id, tr, y0: e.clientY, st0: wlWrap.scrollTop, on: false, before: undefined };
 });
@@ -564,6 +577,34 @@ document.addEventListener("mousemove", e => {
 });
 document.addEventListener("mouseup", () => { if (drag) endDrag(true); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && drag?.on) endDrag(false); });
+
+// ---------- remove (WL-002): ✕ on hover -> off the list at once; drawings stay in the database. Undo for 6 s.
+let undoInfo = null, undoTimer;
+async function removeSymbol(id) {
+  const i = symbols.findIndex(s => s.id === id);
+  if (i < 0) return;
+  const r = await fetch("/api/watchlist/remove", { method: "POST", body: JSON.stringify({ id }) });
+  if (!r.ok) return status("not removed: " + ((await r.json().catch(() => ({}))).error || r.status));
+  const [def] = symbols.splice(i, 1);
+  undoInfo = { def, before: symbols[i]?.id ?? null };
+  renderWatchlist();
+  if (state.id === id && symbols.length) select(symbols[Math.min(i, symbols.length - 1)].id, state.tf);
+  else if (!symbols.length) status("watchlist is empty: add a symbol with +");
+  document.getElementById("undo-t").textContent = `${id} removed`;
+  document.getElementById("undo").hidden = false;
+  clearTimeout(undoTimer);
+  undoTimer = setTimeout(() => { document.getElementById("undo").hidden = true; undoInfo = null; }, 6000);
+}
+document.getElementById("undo-a").onclick = async () => {
+  const u = undoInfo; if (!u) return;
+  undoInfo = null; clearTimeout(undoTimer); document.getElementById("undo").hidden = true;
+  const r = await fetch("/api/watchlist/add", { method: "POST", body: JSON.stringify({ yahoo: u.def.yahoo }) });
+  if (!r.ok) return status("undo failed");
+  const d = await r.json();
+  if (u.before) await fetch("/api/watchlist/move", { method: "POST", body: JSON.stringify({ id: d.id, before: u.before }) });
+  symbols = await fetch("/api/symbols").then(r => r.json());
+  renderWatchlist(); pollQuotes();
+};
 
 // ---------- add symbols (WL-001): "+" -> search box -> Yahoo search -> click / Enter adds to the end of the list
 const addBtn = document.getElementById("add"), searchBox = document.getElementById("search"),

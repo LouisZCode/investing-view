@@ -93,6 +93,7 @@ flowchart LR
 | GET | `/api/me` | `{username}` | |
 | GET | `/api/symbols` | this user's watchlist (symbol definitions, in order) | |
 | GET | `/api/search?q=<text>` | `[{yahoo, name, type, exchange, id}]` | Yahoo search (keyless), chartable types only; `id` set = already on this user's list |
+| POST | `/api/watchlist/remove` | `{ok:true}` | body `{id}`; deletes the `watchlist` row only (drawings + catalog entry stay, so re-adding restores the drawings); not listed → 400 |
 | POST | `/api/watchlist/move` | the new id order | body `{id, before}` (`before` = id or `null` = end); only that row's `pos` changes (midpoint of its new neighbours); renumbered 0,1,2… when the gap gets < 1e-6 |
 | POST | `/api/watchlist/add` | the symbol definition | body `{yahoo}`; reuses the catalog entry if that Yahoo ticker exists (keeps `live`), else builds one from Yahoo chart metadata (404 → 400 "Yahoo has no chart"); appended at the end; already listed = no change |
 | GET | `/api/candles?id=<id>&tf=<1m\|1h\|1W\|1M>` | `{id, tf, source, ticker, tz, fetched, bars[]}` | always a fresh Yahoo fetch; also written to `data/` |
@@ -240,6 +241,7 @@ loops:    every 10 s  pollQuotes → renderWatchlist + applyLive
 | `renderNextHeader()` | next date as text after the company name ("E Jan 27 '27 (est.)") |
 | "+" search (WL-001) | "+" in the watchlist header → search box; typing → 250 ms debounce → `/api/search` (stale answers dropped via `searchSeq`); ↑/↓ + Enter or click → `POST /api/watchlist/add` → append, open the chart, poll quotes. Already-listed results show "✓ in list" and just open the chart. Escape closes |
 | drag to reorder (WL-003) | mousedown on a row + move > 5 px = drag (row follows the mouse, see-through; blue line = drop spot; auto-scroll near the edges; Escape cancels); less = normal click = open chart (`justDragged` swallows the click after a drag). On drop: local reorder at once + `POST /api/watchlist/move`; on error the list is reloaded. `renderWatchlist` skips while dragging (quotes poll) |
+| remove (WL-002) | hovering a row shows a ✕ (over the Ext cell); click → `POST /api/watchlist/remove`, row gone, the next symbol opens if the removed one was open. A bar "X removed · Undo" sits above the account line for 6 s; Undo = add again + move before its old neighbour. The ✕ never starts a drag |
 | account line | bottom of the watchlist panel: "Logged in as <name>" + "log out" |
 | startup | `GET /api/me` → no session = go to `/login.html`; fills the account line at the bottom of the watchlist. `pollQuotes` sends you to the login page on a 401 (session expired / password changed) |
 | `loadDrawings(id)` | on symbol change: clear, GET `/api/drawings`, shift to local time, `importJSON` |
@@ -299,7 +301,7 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 |---|---|---|
 | Accounts, API keys table, `Bearer` auth on every `/api` route | ACCT-001 | ✅ built |
 | Add / move symbols (`/api/watchlist/add`, `/move`) | WL-001, WL-003 | ✅ built (agent reuses them) |
-| Remove symbols (`/api/watchlist/remove`) | WL-002 | planned (shared by the ✕ button and the agent) |
+| Remove symbols (`/api/watchlist/remove`) | WL-002 | ✅ built (agent's `remove_from_watchlist` reuses it) |
 | Agent drawing layer + live refresh in the open chart | DRAW-002 | planned |
 | MCP server (tools below) | MCP-001 | planned, transport to confirm (§11.3) |
 | Create / revoke agent keys in the app | MCP-002 | planned (CLI `manage.py key add` ✅ exists) |
@@ -355,7 +357,7 @@ One tool layer (`mcp_tools.py`), called in-process by the `/mcp` route: same fun
 | `list_watchlist` | `db.watchlist` ✅ + `pool.fetch_all_quotes` ✅ | merged: symbol + last / chg / ext |
 | `search_symbols` | `pool.search` ✅ | marks "in list" like `/api/search` |
 | `add_to_watchlist` | `pool.symbol_from_yahoo` ✅ + `db.add_to_watchlist` ✅ (+ `before` → `db.move_in_watchlist` ✅) | |
-| `remove_from_watchlist` | `db.remove_from_watchlist` **new (WL-002)** | deletes the `watchlist` row only; drawings stay |
+| `remove_from_watchlist` | `db.remove_from_watchlist` ✅ | deletes the `watchlist` row only; drawings stay |
 | `move_in_watchlist` | `db.move_in_watchlist` ✅ | |
 | `get_quote` | `pool.fetch_quote` ✅ | any catalog symbol; a ticker not in the catalog is added to the catalog (not the list) first |
 | `get_candles` | `pool.fetch_candles` ✅ | `limit` (default 300) cuts from the end; adds ISO dates for the LLM |
@@ -389,3 +391,4 @@ Tool errors return MCP `isError: true` with one plain sentence the LLM can act o
 | 2026-12-08 | Add symbols (WL-001) | `aef01cb` | "+" search box → `/api/search` (Yahoo) → `/api/watchlist/add` (catalog entry from chart meta); account line moved to the bottom of the watchlist; fix: last symbol/timeframe remembered again |
 | 2026-12-08 | Drag to reorder (WL-003) | `ef4b253` | mouse drag with drop line + `/api/watchlist/move` (`db.move_in_watchlist`, REAL `pos` midpoints) |
 | 2026-12-08 | MCP architecture (design) | `cf814e2` | §11 written: elements + status, `/mcp` + stdio bridge on one tool layer, key → user scope, tool → backend mapping, agent drawing layer with `locked` + `group`, live refresh. Nothing built |
+| 2026-12-08 | Remove symbols (WL-002) | (this commit) | ✕ on hover + 6 s Undo; `/api/watchlist/remove` (`db.remove_from_watchlist`, drawings kept) |

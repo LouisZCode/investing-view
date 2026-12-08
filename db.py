@@ -204,6 +204,13 @@ def move_in_watchlist(uid, sid, before=None):
         return order
 
 
+def remove_from_watchlist(uid, sid):
+    """Take `sid` off the user's list. Drawings (both layers) and the catalog entry stay, so re-adding restores them."""
+    with connect() as con:
+        if not con.execute("DELETE FROM watchlist WHERE user_id = ? AND symbol_id = ?", (uid, sid)).rowcount:
+            raise ValueError(f"{sid} is not on this watchlist")
+
+
 def watched_symbols():
     """Every symbol on at least one watchlist (what the quote poller + scheduler fetch)."""
     with connect() as con:

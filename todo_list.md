@@ -8,15 +8,6 @@
 
 Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add · WL-002 remove · WL-003 drag to reorder · WL-004 several watchlists (optional) · DRAW-002 agent drawing layer + live refresh · MCP-001 MCP server · MCP-002 API keys in the app · SHARE-001 friends' access · SEC-001 change the generated password.
 
-## WL-002: Remove a symbol from the watchlist (opened 2026-12-08, Agent)
-
-**Situation:** Follows from WL-001: what is added must be removable.
-
-**Proposal-1:** Hover a row → small "✕" at the right → removed at once (`DELETE /api/watchlist?id=`). The user's drawings for that symbol stay in the database, so re-adding it brings them back.
-**Proposal-2:** Right-click menu on the row (Remove, Move to top, later: Move to list…).
-
-**Update 2026-12-08 (Luis):** Asked for explicitly: deleting stocks from the watchlist goes on the list (this item). Not built yet. The same remove endpoint will serve the agent's `remove_from_watchlist` (MCP-001).
-
 ## WL-004: Several watchlists per user (opened 2026-12-08, Agent, optional)
 
 **Situation:** Luis spoke of "creating the watchlists". Today each user has exactly one list. Not confirmed that several are wanted.
@@ -313,4 +304,16 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 
 **Update 2026-12-08 (Luis):** "let's go for the reordering" → Proposal-1.
 **→ Solution (solved 2026-12-08):** Press on a row and move > 5 px = drag: the row follows the mouse (see-through), a blue line shows the drop spot, auto-scroll near the edges, Escape cancels; a plain click still opens the chart. Server `POST /api/watchlist/move {id, before}` changes only the moved row's `pos` (midpoint), renumbers when gaps get tiny. Tested with a throwaway account: last → top, first → end, Escape, click after drag doesn't open, persists after reload, 120 back-and-forth moves (renumber path), 0 console errors. Commit `ef4b253`.
+
+## WL-002: Remove a symbol from the watchlist (opened 2026-12-08, Agent)
+
+**Situation:** Follows from WL-001: what is added must be removable.
+
+**Proposal-1:** Hover a row → small "✕" at the right → removed at once (`DELETE /api/watchlist?id=`). The user's drawings for that symbol stay in the database, so re-adding it brings them back.
+**Proposal-2:** Right-click menu on the row (Remove, Move to top, later: Move to list…).
+
+**Update 2026-12-08 (Luis):** Asked for explicitly: deleting stocks from the watchlist goes on the list (this item). Not built yet. The same remove endpoint will serve the agent's `remove_from_watchlist` (MCP-001).
+
+**Update 2026-12-08 (Luis):** "wl-002" → Proposal-1, plus a 6 s Undo (agent's idea, against accidental clicks).
+**→ Solution (solved 2026-12-08):** Hover a row → ✕ at its right → removed at once (`POST /api/watchlist/remove`, `db.remove_from_watchlist`); if it was open, the next symbol opens; "X removed · Undo" bar for 6 s (Undo = add + move back to its spot). Drawings and the catalog entry stay. The same function serves the agent's `remove_from_watchlist` (MCP-001). Tested with a throwaway account: hover shows ✕, remove the open symbol, Undo restores the spot, expired undo + reload = gone, drawings kept after removal, removing twice = clear error, 0 console errors. Commit: (this commit).
 
