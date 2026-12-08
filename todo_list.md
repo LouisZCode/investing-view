@@ -350,3 +350,5 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 
 **Update 2026-12-08 (Luis):** after test pins on PLTR (red buy, blue sell, hover texts) he saw an "Add text" block when a pin is clicked: he wants **only** the hover text. Fixed: pins are markers only (no engine bubble, blank placeholder, editor shows only "Hover text" for pins); hover box footer now reads "by agent: <name>" (he asked what the "pi" was).
 
+**Update 2026-12-08 (Luis):** test the drawing recipes before the MCP so agents learn them: average-price line (blue, at 80 on PLTR) and **risk zones** = last 2 years' high and low, middle = (high+low)/2; semi-transparent red from the middle to the high (expensive / riskier), green from the middle to the low (less risky), no text. Drawn on PLTR (high 212.94, low 63.40, middle 138.17; window 2024-12-09 → 2026-12-08). Recipes documented in ARCHITECTURE §5 Drawings. Also fixed: the live-refresh poll treated a 401 as a change.
+

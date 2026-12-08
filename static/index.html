@@ -469,10 +469,10 @@ setInterval(async () => {
   const id = drawingsId;
   if (!id || document.hidden || agent.id !== id) return;
   const r = await fetch(`/api/drawings/rev?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => null);
-  if (!r || r.rev === agent.rev || id !== drawingsId) return;
+  if (typeof r?.rev !== "number" || r.rev === agent.rev || id !== drawingsId) return;   // 401 / error = no change
   if (pointerDown || !editor.hidden || agentPending[id]) return;          // try again on the next tick
   const res = await fetch(`/api/drawings?id=${encodeURIComponent(id)}&layer=agent`).then(r => r.json()).catch(() => null);
-  if (res && id === drawingsId && !pointerDown && editor.hidden && !agentPending[id]) takeAgent(id, res);
+  if (Array.isArray(res?.drawings) && id === drawingsId && !pointerDown && editor.hidden && !agentPending[id]) takeAgent(id, res);
 }, 2000);
 
 // "Agent N" button in the top bar: show / hide all agent drawings (saved in settings). Hidden only, never deleted.

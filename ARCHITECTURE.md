@@ -188,6 +188,13 @@ Point times are stored in **UTC**; the frontend adds/subtracts `TZ_SHIFT` on loa
 
 Text the engine draws itself: lines (`horizontal-line`, `trend-line`, `ray`, …) → `style.text` (label on the line, e.g. `"Avg 596.20"`, + `textColor`); shapes (`rectangle`, …) and text tools (`pin`, `note`, `text`, `comment`, `callout`, `price-note`, `signpost`) → `text`. A `pin` is a **marker only** in this app: the engine's bubble on a selected pin is switched off (`setDefaultStyleOverride` → `fillBackground: false` for pins + `formatLabel` blanks the "Note"/"Add text" placeholder), and the editor shows only "Hover text" for pins. Buy/sell details go into `tip`. The hover box ends with "by agent: <key label>" for agent drawings. Agents may send a partial `style`: the browser fills the rest from `defaultStyleFor(kind)` (without it the engine draws a colorless, invisible shape).
 
+Tested drawing recipes (2026-12-08, on PLTR in Luis's account, drawn as `agent:pi`; the MCP tools will build these):
+| Recipe | Drawing |
+|---|---|
+| Buy / sell pin | `pin`, `style.color` red `#ef5350` = buy, blue `#2962ff` = sell; all text in `tip` |
+| Average price line | `horizontal-line`, `style: {color: "#2962ff", width: 2, text: "Avg 80.00", textColor: "#2962ff", showPriceLabels: true}` + `tip` |
+| Risk zones (2-year range) | two `rectangle`s from the first bar of the window, `extendRight: true` (keep covering new bars): **red** `#ef5350` from the window's high down to the middle = expensive / riskier, **green** `#26a69a` from the middle down to the low = cheaper / less risky; `width: 0` (no border), `transparency: 85` (candles stay visible), no text. Middle = (high + low) / 2 of the daily highs/lows |
+
 Example agent buy pin (the main use: every buy/sell with how it changed the exposure):
 ```json
 {"id": "buy-2025-04-07", "kind": "pin", "points": [{"time": 1744032600, "price": 508.5}], "style": {"color": "#2962ff"},
