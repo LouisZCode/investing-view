@@ -37,16 +37,17 @@ Register it in the agent's MCP config (pi: `~/.pi/agent/mcp.json`):
 "investingview": {"url": "http://localhost:8765/mcp",
   "headers": {"Authorization": "!echo Bearer $(security find-generic-password -s investingview-mcp -a pi -w)"}}
 ```
-Check with `pi mcp list`, then paste this into the agent: *"Use the investingview MCP server: list your tools, then draw the 2-year risk zones and the discount lines on NVDA and tell me where it trades relative to them."* Tools: drawing guide, watchlist with prices, candles, the 4 drawing recipes, list/clear drawings. Everything an agent draws is tagged with its name and logged.
+Check with `pi mcp list`, then paste this into the agent: *"Use the investingview MCP server: list your tools, then draw the 2-year risk zones and the discount lines on NVDA and tell me where it trades relative to them."* Tools (16): watchlist (list, search, add, remove, set the order in one call), prices (candles incl. daily, daily closes for up to 25 symbols at once), the 4 drawing recipes (incl. many buy/sell pins in one call; a pin's hover shows exactly the agent's text, e.g. "5% → 8%"), list / delete / clear drawings, and the full drawing guide. Everything an agent changes is tagged with its name and logged.
 
 **Draw the recipes from the terminal** (the same code the MCP tools use; shows up on the open chart within ~2 s):
 ```
 python3 manage.py draw luis zones PLTR                 # 2-year risk zones
 python3 manage.py draw luis discount PLTR              # −10 / −25 / −50 % from the 2-year high (or e.g. 10,20,30)
 python3 manage.py draw luis avg PLTR 80                # average buy price line
-python3 manage.py draw luis buy PLTR 2025-12-08 181.49 "Increasing my position from 0% to 5%"
+python3 manage.py draw luis buy PLTR 2025-12-08 181.49 "0% → 5%"   # hover shows exactly the text
 python3 manage.py draw luis list PLTR                  # what agents drew there
 python3 manage.py draw luis clear PLTR pins            # zones | discount | avg | pins | all (kept in the history)
+python3 manage.py draw luis delete PLTR cli:avg        # by exact id (see list)
 ```
 They are drawn as agent "cli"; add `--as pi` to draw as (and update) the agent "pi".
 

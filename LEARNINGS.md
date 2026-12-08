@@ -112,3 +112,10 @@
 - Dragging the price axis by hand sets `autoScale: false` for good; re-enable it on symbol/timeframe switch.
 - Browser test login: Brave's password autofill can overwrite the filled fields → 401. Log in with `fetch('/api/login', …)` from the page instead of typing into the form.
 
+## 2026-12-08: MCP v2 (lessons from the first real agent session)
+- An agent works around missing tools: it read the key from the Keychain and called `/api/*` directly (25 watchlist calls, logged `via api`). Watch `manage.py history` for `via api` from an agent: it marks a missing MCP tool.
+- Long `instructions` cost tokens in every session: send a short summary, keep the full guide behind a tool.
+- In pi, MCP tools run through codemode scripts: `structuredContent` arrives as an object the script can use directly; text-only answers had to be parsed first.
+- Batch tools: watchlist/price batches report per-item `failed` (one bad ticker shouldn't block the rest); drawing batches are all-or-nothing (a half-drawn set is worse than an error).
+- Drawings without the `<label>:` prefix (made before the recipe ids) are invisible to prefix-based `clear`; `delete_drawings` by exact id covers them.
+

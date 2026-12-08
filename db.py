@@ -249,6 +249,24 @@ def move_in_watchlist(uid, sid, before=None, who=CLI):
         return order
 
 
+def reorder_watchlist(uid, ids, who=CLI):
+    """Put the active symbols in the order of `ids` (one call instead of many moves). Active symbols missing from
+    `ids` keep their relative order after the listed ones. Unknown / not-active ids -> ValueError (nothing changes).
+    One `watchlist.reorder` event with the old and new order. Returns the new order."""
+    with connect() as con, tx(con):
+        old = [r["symbol_id"] for r in con.execute(
+            "SELECT symbol_id FROM watchlist WHERE user_id = ? AND status = 'active' ORDER BY pos", (uid,))]
+        bad = [i for i in ids if i not in old]
+        if bad or len(set(ids)) != len(ids):
+            raise ValueError(f"not on the active watchlist: {', '.join(bad)}" if bad else "an id is listed twice")
+        new = list(ids) + [i for i in old if i not in ids]
+        con.executemany("UPDATE watchlist SET pos = ? WHERE user_id = ? AND symbol_id = ?",
+                        [(float(k), uid, s) for k, s in enumerate(new)])
+        if new != old:
+            log_event(con, uid, who, "watchlist.reorder", None, {"before": old, "after": new})
+        return new
+
+
 def remove_from_watchlist(uid, sid, who=CLI):
     """Hide `sid` from the user's list (status 'removed'). The row, the drawings (both layers) and the catalog
     entry stay forever, so re-adding brings everything back."""

@@ -39,13 +39,10 @@ def _day(t, off):
 
 def _daily(sym, years=2):
     """Daily candles of the last `years` years: (bars, utc offset of the exchange). Times = market open (UTC)."""
-    r = pool._yahoo_chart(sym["yahoo"], "1d", int(years * 365.25) + 1)
-    q, off = r["indicators"]["quote"][0], r["meta"].get("gmtoffset", 0)
-    bars = [{"time": t, "high": q["high"][i], "low": q["low"][i]}
-            for i, t in enumerate(r.get("timestamp") or []) if q["high"][i] is not None and q["low"][i] is not None]
-    if len(bars) < 2:
+    d = pool.fetch_daily(sym, years * 365.25)
+    if len(d["bars"]) < 2:
         raise ValueError(f"no daily candles for {sym['id']}")
-    return bars, off
+    return d["bars"], d["offset"]
 
 
 def window(sid, years=2):
@@ -126,26 +123,49 @@ def average_line(uid, sid, label, price, note="", years=2, via="cli"):
     return _save(uid, sym["id"], label, via, up, summary=f"{sym['id']} {txt}")
 
 
-def trade_pin(uid, sid, label, side, date, price, note="", via="cli"):
-    """Recipe 1: buy (red) / sell (blue) pin on the daily candle of `date` (YYYY-MM-DD, exchange time).
-    No label; the hover text = "BUY · 8 Dec 2025 @ 181.49" + the note (e.g. the exposure change).
-    Same side + day again = update (id buy-YYYY-MM-DD)."""
-    side = side.lower()
-    if side not in ("buy", "sell"):
-        raise ValueError("side must be 'buy' or 'sell'")
-    day = dt.date.fromisoformat(date)
-    years = max(2, (dt.date.today() - day).days / 365.25 + 0.1)
+def trade_pins(uid, sid, label, pins, via="cli"):
+    """Recipe 1, many at once: each pin = {side: buy|sell, date: YYYY-MM-DD (exchange day), price, text}.
+    Buy = red, sell = blue, placed on that day's daily candle. Hover text = exactly `text` (Luis 2026-12-08: only the
+    exposure change, e.g. "5% → 8%"); without text: "BUY · 8 Dec 2025 @ 181.49". Ids `<label>:buy-YYYY-MM-DD`:
+    the same side + day again = update; several of one side on one day in the same call get -2, -3."""
+    if not isinstance(pins, (list, tuple)) or not pins:
+        raise ValueError("'pins' must be a non-empty list of {side, date, price, text}")
+    rows = []
+    for k, p in enumerate(pins):
+        if not isinstance(p, dict) or any(f not in p for f in ("side", "date", "price")):
+            raise ValueError(f"pin {k + 1}: needs side, date and price")
+        side = str(p["side"]).lower()
+        if side not in ("buy", "sell"):
+            raise ValueError(f"pin {k + 1}: side must be 'buy' or 'sell'")
+        try:
+            day = dt.date.fromisoformat(str(p["date"]))
+        except ValueError:
+            raise ValueError(f"pin {k + 1}: date must be YYYY-MM-DD, got {p['date']!r}") from None
+        rows.append((side, day, float(p["price"]), str(p.get("text") or p.get("note") or "")))
+    years = max(2, (dt.date.today() - min(r[1] for r in rows)).days / 365.25 + 0.1)
     w = window(sid, years)
-    sym, price = w["sym"], float(price)
-    hit = [b for b in w["bars"] if _day(b["time"], w["off"]).date() == day]
-    if not hit:
-        near = min(w["bars"], key=lambda b: abs((_day(b["time"], w["off"]).date() - day).days))
-        raise ValueError(f"{sym['id']} has no trading day on {date}; nearest: {_day(near['time'], w['off']).date()}")
-    head = f"{side.upper()} · {_date(w, hit[0]['time'])} @ {_fmt(sym, price)}"
-    up = [{"id": f"{label}:{side}-{date}", "kind": "pin", "points": [{"time": hit[0]["time"], "price": price}],
-           "style": {"color": RED if side == "buy" else BLUE},
-           "tip": head + (f"\n{note}" if note else "")}]
-    return _save(uid, sym["id"], label, via, up, summary=f"{sym['id']} {head}" + (f" · {note}" if note else ""))
+    sym = w["sym"]
+    by_day = {_day(b["time"], w["off"]).date(): b for b in w["bars"]}
+    up, seen, lines = [], {}, []
+    for k, (side, day, price, text) in enumerate(rows):
+        bar = by_day.get(day)
+        if not bar:
+            near = min(by_day, key=lambda d: abs((d - day).days))
+            raise ValueError(f"pin {k + 1}: {sym['id']} has no trading day on {day}; nearest: {near} (nothing was drawn)")
+        rid = f"{side}-{day}"
+        seen[rid] = seen.get(rid, 0) + 1
+        rid += f"-{seen[rid]}" if seen[rid] > 1 else ""
+        head = f"{side.upper()} · {_date(w, bar['time'])} @ {_fmt(sym, price)}"
+        up.append({"id": f"{label}:{rid}", "kind": "pin", "points": [{"time": bar["time"], "price": price}],
+                   "style": {"color": RED if side == "buy" else BLUE}, "tip": text or head})
+        lines.append(f"{head}" + (f" · {text}" if text else ""))
+    s = f"{sym['id']}: {len(up)} pin(s)" + ("\n" + "\n".join(lines) if len(lines) <= 5 else f", {lines[0]} … {lines[-1]}")
+    return _save(uid, sym["id"], label, via, up, summary=s)
+
+
+def trade_pin(uid, sid, label, side, date, price, text="", via="cli"):
+    """Recipe 1, one pin (see trade_pins)."""
+    return trade_pins(uid, sid, label, [{"side": side, "date": date, "price": price, "text": text}], via)
 
 
 GROUPS = {"zones": "zone-", "discount": "discount-", "avg": "avg", "pins": ("buy-", "sell-"), "all": ""}
@@ -162,12 +182,45 @@ def clear(uid, sid, label, what="all", via="cli"):
     else:
         pre = pre if isinstance(pre, tuple) else (pre,)
         ids = [d["id"] for d in mine if any(d["id"].startswith(f"{label}:{p}") for p in pre)]
-    return _save(uid, sym["id"], label, via, [], ids, f"{sym['id']}: removed {len(ids)} drawing(s)")
+    s = f"{sym['id']}: removed {len(ids)} drawing(s)"
+    if not ids:
+        own = [d["id"] for d in db.get_drawings(uid, sym["id"], "agent") if d.get("group") == f"agent:{label}"]
+        other = [i for i in own if not i.startswith(f"{label}:")]
+        s += (f". clear only finds recipe drawings named '{label}:…'" + (f"; yours with other names: {', '.join(other)} "
+              f"(remove them with delete_drawings)" if other else "") + (f"; nothing of yours matches {what!r}" if own else
+              "; you have no drawings on this symbol"))
+    return _save(uid, sym["id"], label, via, [], ids, s)
+
+
+def delete(uid, sid, label, ids, via="cli"):
+    """Delete this agent's drawings by exact id (with or without the '<label>:' prefix). Ids that don't exist or
+    belong to someone else -> ValueError naming them (nothing is deleted). Kept in the history (restorable)."""
+    sym = _sym(sid)
+    if not isinstance(ids, (list, tuple)) or not ids:
+        raise ValueError("'ids' must be a non-empty list of drawing ids (see list_drawings)")
+    by = {d.get("id"): d for d in db.get_drawings(uid, sym["id"], "agent")}
+    found, missing, foreign = [], [], []
+    for i in map(str, ids):
+        j = i if i in by else f"{label}:{i}" if f"{label}:{i}" in by else None
+        if j is None:
+            missing.append(i)
+        elif by[j].get("group") != f"agent:{label}":
+            foreign.append(f"{j} (by {str(by[j].get('group', ''))[6:] or 'you'})")
+        else:
+            found.append(j)
+    if missing or foreign:
+        raise ValueError(f"{sym['id']}: nothing deleted. " + "; ".join(
+            ([f"not found: {', '.join(missing)}"] if missing else []) + ([f"not yours: {', '.join(foreign)}"] if foreign else [])))
+    return _save(uid, sym["id"], label, via, [], found, f"{sym['id']}: deleted {len(found)} drawing(s)")
 
 
 def listing(uid, sid):
-    """All agent drawings on a symbol: [{id, by, kind, label, tip}]."""
+    """All agent drawings on a symbol: [{id, by, kind, color, label, tip, points: [{time, date, price}]}]."""
     sym = _sym(sid)
+    iso = lambda t: dt.datetime.fromtimestamp(t, dt.timezone.utc).strftime("%Y-%m-%d")
     return [{"id": d.get("id"), "by": str(d.get("group", ""))[6:], "kind": d.get("kind"),
-             "label": (d.get("style") or {}).get("text") or d.get("text") or "", "tip": d.get("tip", "")}
+             "color": (d.get("style") or {}).get("color"),
+             "label": (d.get("style") or {}).get("text") or d.get("text") or "", "tip": d.get("tip", ""),
+             "points": [{"time": p.get("time"), "date": iso(p["time"]) if isinstance(p.get("time"), (int, float)) else None,
+                         "price": p.get("price")} for p in d.get("points") or []]}
             for d in db.get_drawings(uid, sym["id"], "agent")]

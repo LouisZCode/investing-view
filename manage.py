@@ -12,9 +12,10 @@
         zones    <SYMBOL> [years]            2-year risk zones (red = expensive half, green = cheap half)
         discount <SYMBOL> [10,25,50]         lines below the 2-year high (under 25% red, else green)
         avg      <SYMBOL> <price> ["note"]   average buy price line
-        buy|sell <SYMBOL> <YYYY-MM-DD> <price> ["note"]   trade pin, e.g. "Increasing my position from 0% to 5%"
+        buy|sell <SYMBOL> <YYYY-MM-DD> <price> ["text"]   trade pin; hover = exactly the text, e.g. "5% → 8%"
         list     <SYMBOL>                    all agent drawings on the symbol
         clear    <SYMBOL> [zones|discount|avg|pins|all|<id>]   remove (kept in the history)
+        delete   <SYMBOL> <id,id,...>        remove by exact id (as shown by list)
     python3 manage.py import <name>          watchlist.json -> <name>'s watchlist (replaces it, keeps the order);
                                              settings.json / drawings/ only where <name> has none yet (never overwrites)
 
@@ -95,6 +96,8 @@ def draw(a):
             r = recipes.average_line(uid, sid, label, float(rest[0]), " ".join(rest[1:]))
         elif what in ("buy", "sell") and len(rest) >= 2:
             r = recipes.trade_pin(uid, sid, label, what, rest[0], float(rest[1]), " ".join(rest[2:]))
+        elif what == "delete" and rest:
+            r = recipes.delete(uid, sid, label, rest[0].split(","))
         elif what == "clear":
             r = recipes.clear(uid, sid, label, rest[0] if rest else "all")
         else:
@@ -133,7 +136,8 @@ def main(a):
         import time as _t
         for e in reversed(db.history(db.user_id(a[1]), sym, n)):
             d = e["details"] or {}
-            extra = (f"{d['from']} -> {d['to']}" if "from" in d else f"place {d['place']}" if "place" in d
+            extra = (f"{len(d['after'])} symbols: {' '.join(d['after'][:8])}{' …' if len(d['after']) > 8 else ''}" if "after" in d and e["action"] == "watchlist.reorder" else
+                     f"{d['from']} -> {d['to']}" if "from" in d else f"place {d['place']}" if "place" in d
                      else "re-added" if d.get("readded")
                      else (d.get("drawing") or d.get("after") or {}).get("kind", "") if e["action"].startswith("drawing") else "")
             print(f"{_t.strftime('%Y-%m-%d %H:%M', _t.localtime(e['time']))}  {e['actor']:22} {e['via']:4} "

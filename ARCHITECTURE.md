@@ -337,11 +337,12 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 - Smoke test data layer: `python3 pool.py`.
 - Repo: https://github.com/LouisZCode/investing-view (public; personal files are gitignored).
 
-## 11. Agents & MCP (v1 built 2026-12-08, local)
+## 11. Agents & MCP (v2 built 2026-12-08, local)
 
-> **Built (v1, local):** `POST /mcp` in `server.py` + `mcp_tools.py` (9 tools) + `recipes.py`. Registered in Luis's pi
-> (`~/.pi/agent/mcp.json`, entry `investingview`, URL + key from the macOS Keychain). Still open (MCP-001): watchlist
-> editing tools, free-form drawing tools, quotes/P/E/earnings tools, a stdio bridge for stdio-only apps, friends (SHARE-001).
+> **Built (v2, local):** `POST /mcp` in `server.py` + `mcp_tools.py` (16 tools) + `recipes.py`. Registered in Luis's pi
+> (`~/.pi/agent/mcp.json`, entry `investingview`, URL + key from the macOS Keychain). v2 = the first real use's wish list
+> (watchlist editing, daily prices, many pins per call, delete by id, structured answers, short instructions).
+> Still open (MCP-001): quotes/P/E/earnings tools, free-form drawing, a stdio bridge for stdio-only apps, friends (SHARE-001).
 
 ### 11.0 How an agent connects (v1)
 1. Key per agent: `python3 manage.py key add <name> <label>` (shown once; the label = the agent's name on drawings + history).
@@ -351,9 +352,9 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 "investingview": {"url": "http://localhost:8765/mcp",
   "headers": {"Authorization": "!echo Bearer $(security find-generic-password -s investingview-mcp -a pi -w)"}}
 ```
-4. Check: `pi mcp list` → `investingview: connected, 9 tools`. Then ask the agent e.g. "draw the 2-year risk zones and discount lines on NVDA". The server must run (`python3 server.py`); the log shows each call: `[mcp] luis pi draw_risk_zones ok`.
+4. Check: `pi mcp list` → `investingview: connected, 16 tools`. Then ask the agent e.g. "draw the 2-year risk zones and discount lines on NVDA". The server must run (`python3 server.py`); the log shows each call: `[mcp] luis pi draw_risk_zones ok`.
 
-**Protocol (hand-written, stdlib):** `initialize` echoes the client's `protocolVersion` if known (2024-11-05 … 2025-11-25, else the newest), capabilities `{tools}`, `instructions` = short preface + all of `docs/drawing-recipes.md`; notifications → 202; `ping`; `tools/list`; `tools/call` → `{content: [{type: "text"}], isError}` (recipe results: the summary sentence first, then the ids). Unknown method → -32601. Errors inside tools are `isError: true` with one sentence the LLM can act on.
+**Protocol (hand-written, stdlib):** `initialize` echoes the client's `protocolVersion` if known (2024-11-05 … 2025-11-25, else the newest), capabilities `{tools}`, `instructions` = a ~120-word summary (`INSTRUCTIONS`; the full guide only via `get_drawing_guide`); notifications → 202; `ping`; `tools/list`; `tools/call` → `{content: [{type: "text"}], structuredContent, isError}`: **`structuredContent`** = the data as an object (codemode scripts use it directly), the text = the same as compact JSON (recipe results: the summary sentence first, then the ids). Batch tools (`add_symbols`, `remove_symbols`, `get_daily_closes`) do what they can and list per-item `failed` entries; `draw_trade_pins` / `delete_drawings` are all-or-nothing. Unknown method → -32601. Errors inside tools are `isError: true` with one sentence the LLM can act on.
 
 ### 11.1 Elements and status
 | Element | Todo | Status |
@@ -412,23 +413,26 @@ One tool layer (`mcp_tools.py`), called in-process by the `/mcp` route: same fun
 - Each change is already written to `events` with `actor = agent:<key label>` ✅; the MCP will pass `via = mcp`. Each call also goes to the server log: `[mcp] luis finance-agent add_to_watchlist SAP.DE ok`.
 
 ### 11.5 Tool → backend mapping
-**Built in v1 (`mcp_tools.py`):**
+**Built (`mcp_tools.py`, v2):**
 | Tool | Backend | Notes |
 |---|---|---|
-| `get_drawing_guide` | `docs/drawing-recipes.md` | the same text also arrives as `instructions` on `initialize` |
-| `list_watchlist` | `db.watchlist` + `pool.fetch_all_quotes` (10 s cache) | symbol, name, last, chg_pct, session, ext_pct (TradingView semantics) |
-| `get_candles(symbol, timeframe=1W, limit=200)` | `pool.fetch_candles` | any catalog symbol; bars + readable UTC `date` |
-| `draw_risk_zones(symbol, years=2)` | `recipes.risk_zones` | returns high/low/middle with dates |
-| `draw_discount_lines(symbol, levels=[10,25,50])` | `recipes.discount_lines` | |
-| `draw_average_line(symbol, price, note?)` | `recipes.average_line` | |
-| `draw_trade_pin(symbol, side, date, price, note?)` | `recipes.trade_pin` | date = exchange trading day (else error with the nearest) |
-| `list_drawings(symbol)` / `clear_drawings(symbol, what)` | `recipes.listing` / `recipes.clear` | clear = only this agent's recipe drawings |
+| `get_drawing_guide` | `docs/drawing-recipes.md` | full rules; `initialize` sends only the short `INSTRUCTIONS` |
+| `list_watchlist` | `db.watchlist` + `pool.fetch_all_quotes` (10 s cache) | symbol, name, yahoo, last, chg_pct, session, ext_pct (TradingView semantics) |
+| `search_symbols(query)` | `pool.search` | marks `on_watchlist` |
+| `add_symbols(symbols[])` | `_resolve` (catalog id, else `pool.symbol_from_yahoo`) + `db.add_to_watchlist` | per-item `failed`; re-adding a removed symbol restores it |
+| `remove_symbols(symbols[])` | `db.remove_from_watchlist` | hidden, never deleted |
+| `set_watchlist_order(symbols[])` | **`db.reorder_watchlist`** | listed first, unlisted keep their order after; one `watchlist.reorder` event (before/after) |
+| `get_candles(symbol, timeframe, limit)` | `pool.fetch_candles`; **1D** = `pool.fetch_daily` | any catalog id or Yahoo ticker |
+| `get_daily_closes(symbols[], days=30)` | `pool.fetch_daily` | ≤ 25 symbols, also not-listed / removed ones; `[{date, close}]` per symbol |
+| `draw_risk_zones` / `draw_discount_lines` / `draw_average_line` | `recipes.*` | |
+| `draw_trade_pin` / **`draw_trade_pins(pins[])`** | `recipes.trade_pins` | hover = exactly `text` (Luis: only "X% → Y%"); one daily fetch per call; same side+day twice in one call → `-2` |
+| `list_drawings(symbol)` | `recipes.listing` | + color and points (date, price) |
+| **`delete_drawings(symbol, ids[])`** | `recipes.delete` | own drawings by exact id (prefix optional); unknown / not-yours → error naming them, nothing deleted |
+| `clear_drawings(symbol, what)` | `recipes.clear` | recipe groups; "removed 0" explains why (e.g. own drawings with other names → use delete_drawings) |
 
 **Later (designed, not built):**
 | Tool | Backend (✅ exists / new) | Notes |
 |---|---|---|
-| `search_symbols` | `pool.search` ✅ | marks "in list" like `/api/search` |
-| `add_to_watchlist` / `remove_from_watchlist` / `move_in_watchlist` | `db.*` ✅ | as the browser routes |
 | `get_history` | `db.history` ✅ | what changed, when, by whom |
 | `get_quote` / `get_pe` / `get_earnings` | `pool.fetch_quote` / `fetch_eps` / `fetch_earnings` ✅ | P/E = last ÷ TTM EPS |
 | `draw_level` / `draw_zone` / `draw_trend_line` / `draw` (free-form) | `db.patch_agent_drawings` ✅ | only if the recipes are not enough |
@@ -462,4 +466,5 @@ Tool errors return MCP `isError: true` with one plain sentence the LLM can act o
 | 2026-12-08 | MCP v1, local (MCP-001 step B) | `f644208` | `POST /mcp` in `server.py` (API key only, Origin guard, 202 for notifications, 405 on GET) + `mcp_tools.py` (hand-written JSON-RPC, 9 tools: guide, watchlist, candles, 4 recipes, list/clear); guide sent as `instructions`; history `via = mcp`; registered in pi with the key from the Keychain; tested by protocol script + a real pi agent on a throwaway account |
 | 2026-12-08 | Symbol switch all at once | `047b9c2` | `select()`: candles, drawings, earnings, EPS fetched in parallel, applied in one synchronous swap (`state` = shown, `want` = loading); loaders split into fetch + apply. Fixes the new symbol's drawings / P/E / live price briefly landing on the old candles |
 | 2026-12-08 | Fit button (UI-003) | `819d0af` | on/off "Fit": candles-only autoscale + 10%/8% margins vs the library default (20%/10%, MAs included); saved in settings; re-fit on switch |
+| 2026-12-08 | MCP v2 (from the first real use) | (this commit) | 16 tools: watchlist add/remove/order (`db.reorder_watchlist`, one event), `get_candles` 1D + `get_daily_closes` (`pool.fetch_daily`), `draw_trade_pins` (batch, hover = only the text), `delete_drawings` (exact ids, clear errors), `list_drawings` with points; `structuredContent` on every answer; short `instructions`. Tested: protocol script, real pi agent on a throwaway account (today's job in 5 calls), read-only pi check on Luis's account |
 

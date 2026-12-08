@@ -186,6 +186,25 @@ def fetch_candles(sym, tf="1h"):
     return out
 
 
+def fetch_daily(sym, days=730):
+    """Daily candles of the last `days` days (not a chart timeframe; for agents + drawing recipes).
+    -> {"id", "tz", "offset", "bars": [{time (UTC, market open), date (exchange day), open, high, low, close, volume}]}"""
+    r = _yahoo_chart(sym["yahoo"], "1d", int(days) + 1)
+    q, off = r["indicators"]["quote"][0], r["meta"].get("gmtoffset", 0)
+    bars = []
+    for i, t in enumerate(r.get("timestamp") or []):
+        o, h, l, c = q["open"][i], q["high"][i], q["low"][i], q["close"][i]
+        if None in (o, h, l, c):
+            continue
+        day = time.strftime("%Y-%m-%d", time.gmtime(t + off))
+        if bars and bars[-1]["date"] == day:            # Yahoo's live bar duplicates today
+            bars[-1].update(high=max(bars[-1]["high"], h), low=min(bars[-1]["low"], l), close=c)
+            continue
+        bars.append({"time": t, "date": day, "open": o, "high": h, "low": l, "close": c,
+                     "volume": (q.get("volume") or [0] * (i + 1))[i] or 0})
+    return {"id": sym["id"], "tz": r["meta"].get("exchangeTimezoneName"), "offset": off, "bars": bars}
+
+
 # ---------------------------------------------------------------- quotes
 def _tradegate(isin):
     d = _get_json(f"https://www.tradegate.de/refresh.php?isin={isin}", timeout=8)

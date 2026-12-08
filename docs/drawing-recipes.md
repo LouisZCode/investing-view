@@ -22,16 +22,17 @@
 8. **Minus sign:** write percentages with a true minus `−` (U+2212), e.g. `−25%`.
 
 ## 1. Buy / sell pin
-When: every buy or sell. Shows when it happened and how it changed the position.
-- id `buy-YYYY-MM-DD` / `sell-YYYY-MM-DD` (add `-2`, `-3` for several on one day)
-- point = the trade's time and price
-- no label on the chart (a pin is a marker only); everything goes in `tip`
+When: every buy or sell. Shows when it happened (its place on the chart) and how it changed the position.
+- tools: `draw_trade_pin` (one) / `draw_trade_pins` (many in one call); placed on that day's daily candle
+- id `buy-YYYY-MM-DD` / `sell-YYYY-MM-DD` (same side + day again = update; several in one call get `-2`, `-3`)
+- no label on the chart (a pin is a marker only)
+- **hover = exactly the text you pass, nothing added** (Luis 2026-12-08: only the exposure change, e.g. `5% → 8%`;
+  date and price are already visible from the pin's place). Without text the hover falls back to "BUY · 8 Dec 2025 @ 181.49"
 ```json
 {"id": "buy-2025-12-08", "kind": "pin", "points": [{"time": 1765204200, "price": 181.49}],
- "style": {"color": "#ef5350"},
- "tip": "BUY · 8 Dec 2025 @ 181.49\nIncreasing my position from 0% to 5%"}
+ "style": {"color": "#ef5350"}, "tip": "0% → 5%"}
 ```
-Sell = same with `"color": "#2962ff"` and e.g. `"SELL · 24 Nov 2026 @ 161.18\nReduced my position from 10% to 3%"`.
+Sell = same with `"color": "#2962ff"`, e.g. `"tip": "10% → 3%"`.
 
 ## 2. Average price line
 When: the person holds the stock. Shows the average buy price.
