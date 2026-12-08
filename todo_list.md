@@ -209,6 +209,8 @@ Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add
 
 **Update 2026-12-08:** Even more important with MCP-001: agents can only reach the account while the server runs.
 
+**Update 2026-12-08 (Luis: "OPS-001", tried):** `ops/autostart.sh install|uninstall|status|restart` writes a LaunchAgent (`com.investingview.server`, RunAtLoad + KeepAlive, log `~/Library/Logs/investingview.log`). **Blocked by macOS privacy (TCC):** a launchd-started python may not read `~/Desktop` → `can't open file …/server.py: [Errno 1] Operation not permitted`. Agent removed again, server restarted by hand. Options for Luis: **Proposal-1:** give the Homebrew Python "Full Disk Access" (2 min, but broad, and likely lost on a Python upgrade). **Proposal-2:** move the repo out of Desktop, e.g. `~/GitHub/investingview` (no permission needed, robust). **Proposal-3:** a login item that opens Terminal with a `.command` file (Terminal already has access; a window opens at login).
+
 ## TEST-001: Post-market tag not verified live (opened 2026-12-04, Agent)
 
 **Situation:** Extended hours were built and tested during pre-market only. Post-market (22:00–02:00 CET) logic (`post` tag, Ext vs today's close, blue band) is untested with live data.

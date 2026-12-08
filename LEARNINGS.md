@@ -124,3 +124,6 @@
 - Keeping the zoom across symbols: logical ranges are per series length, so store "bars from the right edge" at the live edge, and real times (`getVisibleRange`) when scrolled into history.
 - Never start a browser test in the same parallel tool batch as the account setup: the login raced the `set_password` and got 401 (looked like a login bug).
 
+## 2026-12-08: LaunchAgent vs Desktop
+- macOS privacy (TCC) blocks programs started by launchd from reading `~/Desktop`, `~/Documents`, `~/Downloads`: the LaunchAgent's python failed with `can't open file …/server.py: [Errno 1] Operation not permitted` (exit 2, KeepAlive retries every 10 s). Terminal and pi work because Terminal was granted access. Autostart needs the code outside those folders or Full Disk Access for the interpreter.
+
