@@ -31,6 +31,12 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=STATIC, **kw)
 
+    def end_headers(self):
+        # pages + vendored JS: the browser must re-check (cheap 304) so a new index.html is never served stale
+        if not self.path.startswith("/api/"):
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def _json(self, obj, code=200, cookie=None):
         body = json.dumps(obj).encode()
         self.send_response(code)
@@ -84,8 +90,16 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json([dict(r, id=mine.get(r["yahoo"])) for r in res])
             if url.path == "/api/settings":
                 return self._json(db.get_settings(user["id"]))
-            if url.path == "/api/drawings":
-                return self._json(db.get_drawings(user["id"], known_symbol(q.get("id", ""))))
+            if url.path == "/api/drawings":                # ?id=&layer=user|agent (agent = all agents' drawings)
+                layer = q.get("layer", "user")
+                if layer not in ("user", "agent"):
+                    raise ValueError("layer must be 'user' or 'agent'")
+                sid = known_symbol(q.get("id", ""))
+                if layer == "agent":
+                    return self._json({"drawings": db.get_drawings(user["id"], sid, "agent"), "rev": db.agent_rev(user["id"], sid)})
+                return self._json(db.get_drawings(user["id"], sid))
+            if url.path == "/api/drawings/rev":            # live refresh: the chart polls this every 2 s
+                return self._json({"rev": db.agent_rev(user["id"], known_symbol(q.get("id", "")))})
             if url.path == "/api/fundamentals":
                 sym = pool.symbol_by_id(q.get("id", ""))
                 if not sym:
@@ -141,10 +155,22 @@ class Handler(SimpleHTTPRequestHandler):
                 if not isinstance(data, dict):
                     raise ValueError("settings must be a JSON object")
                 db.put_settings(user["id"], data)
-            elif url.path == "/api/drawings":
-                if not isinstance(data, list):
+            elif url.path == "/api/drawings":             # body = whole array. Browser -> its `user` layer;
+                if not isinstance(data, list):            # agent key -> that agent's own set in the `agent` layer
                     raise ValueError("drawings must be a JSON array")
-                db.put_drawings(user["id"], known_symbol(q.get("id", "")), data, who=user["who"])
+                sid = known_symbol(q.get("id", ""))
+                if user["who"]["actor"].startswith("agent:"):
+                    if q.get("layer", "agent") != "agent":
+                        raise ValueError("agents can only draw on the agent layer")
+                    return self._json(db.replace_agent_drawings(user["id"], sid, data, user["who"]))
+                if q.get("layer", "user") != "user":
+                    raise ValueError("the browser changes agent drawings through /api/drawings/patch")
+                db.put_drawings(user["id"], sid, data, who=user["who"])
+            elif url.path == "/api/drawings/patch":       # body {upsert: [drawings], delete: [ids], rev}: agent layer only
+                if not isinstance(data, dict):
+                    raise ValueError("patch must be a JSON object {upsert, delete, rev}")
+                return self._json(db.patch_agent_drawings(user["id"], known_symbol(q.get("id", "")), data.get("upsert") or [],
+                                                          data.get("delete") or [], user["who"], data.get("rev")))
             else:
                 return self._json({"error": "not found"}, 404)
             return self._json({"ok": True})

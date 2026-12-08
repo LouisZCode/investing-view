@@ -65,6 +65,11 @@
 
 ### 2026-12-04
 - (2026-12-08) A scripted `str.replace` edit that appended code after a line ending in a `//` comment put `localStorage.setItem(...)` **inside the comment** → the last symbol/timeframe silently stopped being remembered. After automated edits, check the joined lines (`grep -n "// .*;  *[a-z]"`).
+- (2026-12-08) Drawing engine `add()` / `importJSON` with a **partial `style`** replaces the defaults entirely: a line or rectangle without `color` is drawn invisible. Fill with `{...LightweightChartsDrawing.defaultStyleFor(kind), ...style}` (the browser does this for agent drawings).
+- (2026-12-08) Where the engine draws text: lines use `style.text` (+ `textColor`); rectangles/shapes and text tools use the top-level `text`. A `pin` shows its `text` only when **selected** (click), never on hover, so hover text is our own `tip` field + `hitTestKind`. Unknown top-level keys (`tip`) survive `exportJSON`.
+- (2026-12-08) The engine fires `textEdit` on a double-click of a text tool (pin, note, …); other kinds fire nothing, so double-click editing needs our own `dblclick` + `hitTestKind`. Its key listener is on `window`: stop key events inside our own text fields, or Backspace/Delete removes the selected drawing.
+- (2026-12-08) `SimpleHTTPRequestHandler` sends `Last-Modified` but no `Cache-Control`, so the browser served a **stale `index.html`** after a change (heuristic caching). Static files now get `Cache-Control: no-cache` (revalidate, cheap 304).
+- (2026-12-08) Playwright over CDP in Brave: `page.screenshot()` fires a `mouseleave` on the chart (the real cursor position), so hover boxes vanish in screenshots. For a hover screenshot block `mouseleave` in capture phase during the shot.
 - (2026-12-08) SQLite `ALTER TABLE … ADD COLUMN` on a live table is fine (default fills old rows), but every positional `INSERT … VALUES (?, ?, ?)` then breaks with "table has N columns". Always name the columns in INSERTs.
 - (2026-12-08) Python `sqlite3`: `with con:` only commits/rolls back, it does **not close** the connection. We open with `isolation_level=None` (autocommit) and wrap multi-statement writes in `BEGIN IMMEDIATE … COMMIT` (`db.tx`).
 - (2026-12-08) Playwright MCP fails with `ECONNREFUSED 127.0.0.1:9223` when Brave-Pi isn't running → `~/.pi/agent/playwright-brave/launch_brave.sh`, wait ~4 s.

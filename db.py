@@ -313,25 +313,87 @@ def get_drawings(uid, sid, layer="user"):
         return json.loads(row["data"]) if row else []
 
 
-def put_drawings(uid, sid, data, layer="user", who=CLI):
-    """Save the whole array for user + symbol + layer and log the difference per drawing id: added, edited
+def _layer(con, uid, sid, layer):
+    row = con.execute("SELECT data FROM drawings WHERE user_id = ? AND symbol_id = ? AND layer = ?", (uid, sid, layer)).fetchone()
+    return json.loads(row["data"]) if row else []
+
+
+def _save_layer(con, uid, sid, layer, old, data, who):
+    """Write `data` as the whole layer and log the difference to `old` per drawing id: added, edited
     (before + after), deleted (full copy -> restorable from `events`)."""
+    old_by = {d.get("id"): d for d in old}
+    new_by = {d.get("id"): d for d in data}
+    same = lambda a, b: json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
+    for i, d in new_by.items():
+        if i not in old_by:
+            log_event(con, uid, who, "drawing.add", sid, {"layer": layer, "drawing": d})
+        elif not same(old_by[i], d):
+            log_event(con, uid, who, "drawing.edit", sid, {"layer": layer, "before": old_by[i], "after": d})
+    for i, d in old_by.items():
+        if i not in new_by:
+            log_event(con, uid, who, "drawing.delete", sid, {"layer": layer, "drawing": d})
+    if not data:
+        con.execute("DELETE FROM drawings WHERE user_id = ? AND symbol_id = ? AND layer = ?", (uid, sid, layer))
+    else:
+        con.execute("INSERT INTO drawings VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, symbol_id, layer) "
+                    "DO UPDATE SET data = excluded.data, updated = excluded.updated",
+                    (uid, sid, layer, json.dumps(data), int(time.time())))
+
+
+def put_drawings(uid, sid, data, layer="user", who=CLI):
+    """Replace the whole array for user + symbol + layer (the browser's own `user` layer)."""
     with connect() as con, tx(con):
-        row = con.execute("SELECT data FROM drawings WHERE user_id = ? AND symbol_id = ? AND layer = ?", (uid, sid, layer)).fetchone()
-        old = {d.get("id"): d for d in (json.loads(row["data"]) if row else [])}
-        new = {d.get("id"): d for d in data}
-        same = lambda a, b: json.dumps(a, sort_keys=True) == json.dumps(b, sort_keys=True)
-        for i, d in new.items():
-            if i not in old:
-                log_event(con, uid, who, "drawing.add", sid, {"layer": layer, "drawing": d})
-            elif not same(old[i], d):
-                log_event(con, uid, who, "drawing.edit", sid, {"layer": layer, "before": old[i], "after": d})
-        for i, d in old.items():
-            if i not in new:
-                log_event(con, uid, who, "drawing.delete", sid, {"layer": layer, "drawing": d})
-        if not data:
-            con.execute("DELETE FROM drawings WHERE user_id = ? AND symbol_id = ? AND layer = ?", (uid, sid, layer))
-        else:
-            con.execute("INSERT INTO drawings VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id, symbol_id, layer) "
-                        "DO UPDATE SET data = excluded.data, updated = excluded.updated",
-                        (uid, sid, layer, json.dumps(data), int(time.time())))
+        _save_layer(con, uid, sid, layer, _layer(con, uid, sid, layer), data, who)
+
+
+def agent_rev(uid, sid, con=None):
+    """Revision of the user's `agent` layer for one symbol = id of its newest drawing event (0 = none).
+    The open chart polls this to pick up what agents draw (live refresh)."""
+    c = con or connect()
+    return c.execute("SELECT COALESCE(MAX(id), 0) FROM events WHERE user_id = ? AND symbol = ? AND action LIKE 'drawing.%' "
+                     "AND json_extract(details, '$.layer') = 'agent'", (uid, sid)).fetchone()[0]
+
+
+def _check_drawing(d):
+    if not isinstance(d, dict) or not isinstance(d.get("kind"), str) or not isinstance(d.get("points"), list):
+        raise ValueError("each drawing needs a 'kind' (string) and 'points' (list of {time, price})")
+    if "tip" in d and not isinstance(d["tip"], str):
+        raise ValueError("'tip' (hover text) must be a string")
+
+
+def patch_agent_drawings(uid, sid, upsert=(), delete=(), who=CLI, rev=None):
+    """Change single drawings of the `agent` layer: `upsert` = whole drawings (by id), `delete` = ids.
+    An agent (who.actor = 'agent:<label>') may only touch its own group; new ones get id + group.
+    The user (browser) may edit or delete any agent drawing. Returns {rev, clean}: clean = nobody else changed
+    the layer since the caller's `rev` (so the caller's copy is current)."""
+    agent = who["actor"] if who["actor"].startswith("agent:") else None
+    with connect() as con, tx(con):
+        before = agent_rev(uid, sid, con)
+        old = _layer(con, uid, sid, "agent")
+        by = {d.get("id"): d for d in old}
+        for d in upsert:
+            _check_drawing(d)
+            if agent:
+                if d.get("id") in by and by[d["id"]].get("group") != agent:
+                    raise ValueError(f"drawing {d['id']} belongs to {by[d['id']].get('group')}, not to {agent}")
+                d = dict(d, group=agent, id=d.get("id") or "ag_" + secrets.token_hex(6))
+            elif not d.get("id") or d["id"] not in by:
+                raise ValueError("the browser can only edit existing agent drawings")
+            by[d["id"]] = d
+        for i in delete:
+            if i not in by:
+                continue
+            if agent and by[i].get("group") != agent:
+                raise ValueError(f"drawing {i} belongs to {by[i].get('group')}, not to {agent}")
+            del by[i]
+        _save_layer(con, uid, sid, "agent", old, list(by.values()), who)
+        return {"rev": agent_rev(uid, sid, con), "clean": rev is not None and int(rev) == before}
+
+
+def replace_agent_drawings(uid, sid, data, who):
+    """An agent sets its whole own set for one symbol (other agents' drawings stay). [] = clear its own."""
+    agent = who["actor"]
+    with connect() as con:
+        mine = [d.get("id") for d in _layer(con, uid, sid, "agent") if d.get("group") == agent]
+    keep = {d.get("id") for d in data if d.get("id")}
+    return patch_agent_drawings(uid, sid, data, [i for i in mine if i not in keep], who)

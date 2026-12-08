@@ -22,12 +22,11 @@ Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add
 **Proposal-1:** Centered popup (like TradingView's symbol search): wide input, results table with symbol · full name · type · exchange, filter chips (All / Stocks / ETFs / Crypto / FX / Indices), keyboard as today. Also opens by just starting to type on the chart.
 **Proposal-2:** Keep it in the panel but let it widen over the chart while open.
 
-## DRAW-002: Agent drawing layer + live refresh (opened 2026-12-08, Agent)
+## DRAW-003: Discount-% lines Luis places himself (opened 2026-12-08, Luis)
 
-**Situation:** When an agent draws for a user, two problems appear: (1) the browser keeps drawings in memory and saves the whole array on every change, so a user edit would erase what the agent drew meanwhile; (2) the open chart doesn't notice the agent's new drawings.
-
-**Proposal-1:** Agent drawings live in their own `layer = 'agent'` row (column already in the `drawings` table). The chart shows both layers; the user's edits only write the `user` layer; the agent can clear/replace only its own. The browser checks a cheap `/api/drawings/rev?id=` every 2 s and reloads when it changed.
-**Proposal-2:** Same layer split, but agent drawings are read-only in the chart (can't be moved/deleted by hand) and get a small "🤖" in the tooltip.
+**Situation:** Luis wants lines that show a discount percentage depending on where he puts them: drag the line, the % on it updates live. The app computes it (not an agent). Open question: discount measured from what? Current price, his average buy price, or the all-time high (or the last high).
+**Proposal-1:** A "discount line" = `horizontal-line` with a flag (e.g. `calc: "discount"`); on every change/price tick the frontend rewrites its label `−12.4% · 610.00` from the chosen reference. Reference chosen per line in the double-click editor.
+**Proposal-2:** One global reference in settings (e.g. always the current price) and every horizontal line the user draws shows its % automatically.
 
 ## MCP-001: MCP server per user for agents (opened 2026-12-08, Luis)
 
@@ -336,4 +335,14 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 **→ Solution (solved 2026-12-08):** Backup `data/iv.db.bak-2026-12-08-before-HIST-001` first. `watchlist` got `status` (active/removed) + `added_at/by`, `removed_at/by` via additive `db.MIGRATIONS`; remove = hidden, re-add = reactivated (drawings untouched). New append-only `events` table: every watchlist add/remove/move/import and every drawing add/edit/delete, with `actor` (`user` or `agent:<key label>`), `via` (`web`/`api`/`cli`, `mcp` later), full drawing copies on delete (restorable). Read it: `python3 manage.py history <name> [symbol]`, `GET /api/history`, hidden list `GET /api/watchlist/removed`. Tested with a throwaway account through an agent key and the browser (add, move, remove, re-add, undo, draw, edit, delete), Luis's 25 symbols migrated unchanged, 0 console errors. Restoring a deleted drawing in the UI is not built yet. Commit `a0e98a5`.
 
 **Update 2026-12-08 (Luis):** No "show removed" view needed: removed symbols stay hidden; to bring one back the user just adds it again (old row, drawings and history return). The "Later UI: Show removed" idea in Proposal-1 is dropped; `/api/watchlist/removed` stays for agents/diagnostics only.
+
+## DRAW-002: Agent drawing layer + live refresh (opened 2026-12-08, Agent)
+
+**Situation:** When an agent draws for a user, two problems appear: (1) the browser keeps drawings in memory and saves the whole array on every change, so a user edit would erase what the agent drew meanwhile; (2) the open chart doesn't notice the agent's new drawings.
+
+**Proposal-1:** Agent drawings live in their own `layer = 'agent'` row (column already in the `drawings` table). The chart shows both layers; the user's edits only write the `user` layer; the agent can clear/replace only its own. The browser checks a cheap `/api/drawings/rev?id=` every 2 s and reloads when it changed.
+**Proposal-2:** Same layer split, but agent drawings are read-only in the chart (can't be moved/deleted by hand) and get a small "🤖" in the tooltip.
+
+**Update 2026-12-08 (Luis):** the point is text the agent writes for him, shown on **hover** (not click). Examples: (1, most important) a pin at every buy with date/time + how much that buy raised his portfolio exposure to the stock; (2) the same for sells (how much it reduced it); (3) an average-price line with the number on it; (4) discount-% lines he places himself (→ DRAW-003). He also wants to **edit drawings and change their text**, agent ones included. Chose "P1" (hover text on any agent drawing) + editable.
+**→ Solution (solved 2026-12-08):** Two layers in one engine: `user` (saved whole) and `agent` (per drawing via `POST /api/drawings/patch`, so nobody overwrites anybody); agent drawings tagged `group: "agent:<key label>"`. Agents draw today with `POST /api/drawings?id=` + their key (= their own set; the person's layer is refused). New `tip` field = **hover text** (box next to the cursor, gone on leave, with the agent's name). **Double-click** any drawing → editor with "Label" (text on the chart) + "Hover text", applied while typing; agent drawings can be edited/moved/deleted by Luis (logged as `user`, restorable). **Live refresh**: the chart polls `/api/drawings/rev` every 2 s. "Agent N" button in the top bar shows/hides agent drawings (saved). Also fixed: the browser served a stale `index.html` (static files now `no-cache`). Tested with a throwaway account + agent key: buy pin, sell pin, average line, buy zone; hover boxes, edit (one `drawing.edit` event by `user/web`), Delete of an agent drawing (in history), agent drawing appeared live, hide/show, rev stays in sync after own saves, 0 console errors. Commit: (this commit).
 

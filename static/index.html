@@ -24,6 +24,19 @@
   #mas button i { width:10px; height:2px; border-radius:1px; background:currentColor; opacity:.35; }
   #mas button.on { color:var(--text); border-color:#2a2e39; } #mas button.on i { opacity:1; background:var(--c); }
   #mas button:hover { background:#2a2e39; }
+  #agentbtn { background:none; border:1px solid transparent; color:var(--dim); padding:3px 8px; cursor:pointer; border-radius:4px; font:inherit; }
+  #agentbtn.on { color:#c9a7ff; border-color:#3a2f52; } #agentbtn:hover { background:#2a2e39; }
+  #dtip { position:absolute; z-index:6; pointer-events:none; max-width:320px; white-space:pre-line; background:#1e222d;
+          border:1px solid #363a45; border-radius:6px; padding:7px 10px; font-size:12px; line-height:1.45; box-shadow:0 6px 18px #0008; }
+  #dtip small { display:block; margin-top:4px; color:var(--dim); font-size:10px; }
+  #dedit { position:absolute; z-index:7; width:280px; background:#1e222d; border:1px solid #363a45; border-radius:6px;
+           padding:10px 12px; box-shadow:0 8px 24px #0009; }
+  #dedit h4 { margin:0 0 8px; font-size:12px; font-weight:600; display:flex; justify-content:space-between; }
+  #dedit h4 span { color:var(--dim); cursor:pointer; font-weight:400; }
+  #dedit label { display:block; color:var(--dim); font-size:11px; margin:6px 0 3px; } #dedit label small { opacity:.7; }
+  #dedit textarea { width:100%; box-sizing:border-box; resize:vertical; background:#131722; color:var(--text); border:1px solid #363a45;
+                    border-radius:4px; padding:5px 7px; font:12px/1.4 inherit; font-family:inherit; }
+  #dedit textarea:focus { outline:none; border-color:#5b8cff; }
   #legend { position:absolute; top:8px; left:12px; z-index:3; pointer-events:none; font-size:12px;
             display:flex; gap:12px; font-variant-numeric: tabular-nums; }
   #legend [data-ma] { pointer-events:auto; cursor:pointer; } #legend [data-ma]:hover { text-decoration:underline; }
@@ -165,11 +178,13 @@ const DEFAULTS = {
     ema20:  { on: false, color: "#2962ff", width: 2 },
     ema50:  { on: false, color: "#ab47bc", width: 2 },
   },
+  agentDrawings: true,                         // show what agents drew (DRAW-002); "Agent N" button toggles
 };
 let cfg = structuredClone(DEFAULTS);
 function mergeSettings(saved = {}) {
   cfg.candles = { ...DEFAULTS.candles, ...saved.candles };
   MAS.forEach(m => cfg.mas[m.id] = { ...DEFAULTS.mas[m.id], ...saved.mas?.[m.id] });
+  cfg.agentDrawings = saved.agentDrawings ?? DEFAULTS.agentDrawings;
 }
 let saveTimer;
 function saveSettings() {                      // debounced: dragging the color picker = one write
@@ -357,29 +372,203 @@ document.getElementById("legend").addEventListener("click", e => {
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
 
 // ---------- drawings: lightweight-charts-drawing (MIT, 86 TradingView-style tools). Engine only, no toolbar yet.
-// Saved per symbol in drawings/<id>.json with UTC times (the chart itself runs on local-shifted times).
-const drawings = new LightweightChartsDrawing.DrawingManager(chart, candles, { bars: () => bars, magnet: "off" });
+// Two layers per symbol (DRAW-002), both in the one manager: `user` (what Luis draws; saved as the whole array)
+// and `agent` (what his agents draw; tagged group "agent:<key label>", saved per drawing through /api/drawings/patch,
+// so an agent drawing meanwhile is never overwritten). Times are UTC on the server, local-shifted in the chart.
+const LCD = LightweightChartsDrawing;
+const drawings = new LCD.DrawingManager(chart, candles, { bars: () => bars, magnet: "off" });
+const coords = LCD.makeCoords(chart, candles, () => bars);
 const shiftDrawings = (list, d) => list.map(x => ({ ...x, points: x.points.map(p => ({ ...p, time: p.time + d })) }));
+const isAgent = d => String(d.group ?? "").startsWith("agent:");
+const withDefaults = d => {                      // agents may send only the style keys they care about
+  try { return { ...d, style: { ...LCD.defaultStyleFor(d.kind), ...d.style } }; } catch { return null; }   // unknown kind
+};
 let drawingsId = null, drawingsLoading = false;
-const drawSaveTimers = {}, drawPending = {};     // per symbol: a switch never drops a pending save
+const drawSaveTimers = {}, drawPending = {}, drawLast = {};   // per symbol: a switch never drops a pending save
+// agent layer of the open symbol: snap = id -> JSON as last sent (local times), rev = server revision we hold
+let agent = { id: null, snap: new Map(), rev: 0 };
+const agentPending = {};                         // per symbol: { upsert: Map, del: Set, rev }
+const agentList = () => [...agent.snap.values()].map(j => JSON.parse(j));
+function placeAgent(list) {                      // swap the agent drawings in the manager (no saves fired)
+  drawingsLoading = true;
+  drawings.drawings().filter(isAgent).forEach(d => drawings.remove(d.id));
+  if (cfg.agentDrawings) list.forEach(d => drawings.add(d));
+  drawingsLoading = false;
+  renderAgentBtn();
+}
+function takeAgent(id, res) {                    // server answer -> snap + manager
+  const list = (res.drawings || []).map(withDefaults).filter(Boolean);
+  agent = { id, snap: new Map(shiftDrawings(list, TZ_SHIFT).map(d => [d.id, JSON.stringify(d)])), rev: res.rev || 0 };
+  placeAgent(agentList());
+  if (cfg.agentDrawings) drawings.drawings().filter(isAgent).forEach(d => agent.snap.set(d.id, JSON.stringify(d)));  // engine's copy
+}
 async function loadDrawings(id) {
-  drawingsId = null; drawings.clear();
-  const saved = await fetch(`/api/drawings?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => []);
+  drawingsId = null; agent = { id: null, snap: new Map(), rev: 0 }; closeEditor(); drawings.clear();
+  const q = encodeURIComponent(id);
+  const [mine, theirs] = await Promise.all([
+    fetch(`/api/drawings?id=${q}`).then(r => r.json()).catch(() => []),
+    fetch(`/api/drawings?id=${q}&layer=agent`).then(r => r.json()).catch(() => ({})),
+  ]);
   if (state.id !== id) return;                   // user already switched again
   drawingsLoading = true;
-  drawings.importJSON(shiftDrawings(Array.isArray(saved) ? saved : [], TZ_SHIFT));
-  drawingsLoading = false; drawingsId = id;
+  drawings.importJSON(shiftDrawings(Array.isArray(mine) ? mine : [], TZ_SHIFT));
+  drawingsLoading = false;
+  drawLast[id] = JSON.stringify(shiftDrawings(drawings.drawings(), -TZ_SHIFT));   // unchanged user layer = no POST
+  takeAgent(id, theirs);
+  drawingsId = id;
+}
+function queueAgentChanges(id, now) {            // diff the manager's agent drawings against the snap
+  const p = agentPending[id] ||= { upsert: new Map(), del: new Set() };
+  const seen = new Set();
+  for (const d of now) {
+    const j = JSON.stringify(d); seen.add(d.id);
+    if (agent.snap.get(d.id) !== j) { p.upsert.set(d.id, d); p.del.delete(d.id); agent.snap.set(d.id, j); }
+  }
+  for (const i of [...agent.snap.keys()]) if (!seen.has(i)) { p.del.add(i); p.upsert.delete(i); agent.snap.delete(i); }
+  p.rev = agent.rev;
+  if (!p.upsert.size && !p.del.size) delete agentPending[id];
+}
+const agentBody = p => JSON.stringify({ upsert: shiftDrawings([...p.upsert.values()], -TZ_SHIFT), delete: [...p.del], rev: p.rev });
+async function sendAgent(id) {
+  const p = agentPending[id]; if (!p) return; delete agentPending[id];
+  const res = await fetch(`/api/drawings/patch?id=${encodeURIComponent(id)}`, { method: "POST", body: agentBody(p) })
+    .then(r => r.json()).catch(() => null);
+  if (res?.error) status("agent drawing not saved: " + res.error);
+  if (res?.clean && agent.id === id) agent.rev = res.rev;   // not clean: an agent drew meanwhile -> next poll reloads
 }
 drawings.on("change", list => {                  // fires on every drag frame -> debounced save
   if (drawingsLoading || !drawingsId) return;
-  const id = drawingsId, body = JSON.stringify(shiftDrawings(list, -TZ_SHIFT));
-  clearTimeout(drawSaveTimers[id]); drawPending[id] = body;
-  drawSaveTimers[id] = setTimeout(() => { delete drawPending[id]; fetch(`/api/drawings?id=${encodeURIComponent(id)}`, { method: "POST", body }); }, 400);
+  const id = drawingsId, body = JSON.stringify(shiftDrawings(list.filter(d => !isAgent(d)), -TZ_SHIFT));
+  if (cfg.agentDrawings && agent.id === id) queueAgentChanges(id, list.filter(isAgent));
+  renderAgentBtn();
+  clearTimeout(drawSaveTimers[id]);
+  if (body !== drawLast[id]) drawPending[id] = body; else delete drawPending[id];
+  drawSaveTimers[id] = setTimeout(() => {
+    if (drawPending[id] !== undefined) {
+      fetch(`/api/drawings?id=${encodeURIComponent(id)}`, { method: "POST", body: drawPending[id] });
+      drawLast[id] = drawPending[id]; delete drawPending[id];
+    }
+    sendAgent(id);
+  }, 400);
 });
 // tab closed/reloaded inside the debounce window: send what is pending
 addEventListener("pagehide", () => {
   for (const [id, body] of Object.entries(drawPending)) navigator.sendBeacon(`/api/drawings?id=${encodeURIComponent(id)}`, body);
+  for (const [id, p] of Object.entries(agentPending)) navigator.sendBeacon(`/api/drawings/patch?id=${encodeURIComponent(id)}`, agentBody(p));
 });
+
+// live refresh: what an agent draws shows up within ~2 s. Not while Luis is mid-gesture, editing, or saving.
+let pointerDown = false;
+document.getElementById("cv").addEventListener("pointerdown", () => pointerDown = true, true);
+addEventListener("pointerup", () => pointerDown = false, true);
+setInterval(async () => {
+  const id = drawingsId;
+  if (!id || document.hidden || agent.id !== id) return;
+  const r = await fetch(`/api/drawings/rev?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => null);
+  if (!r || r.rev === agent.rev || id !== drawingsId) return;
+  if (pointerDown || !editor.hidden || agentPending[id]) return;          // try again on the next tick
+  const res = await fetch(`/api/drawings?id=${encodeURIComponent(id)}&layer=agent`).then(r => r.json()).catch(() => null);
+  if (res && id === drawingsId && !pointerDown && editor.hidden && !agentPending[id]) takeAgent(id, res);
+}, 2000);
+
+// "Agent N" button in the top bar: show / hide all agent drawings (saved in settings). Hidden only, never deleted.
+const agentBtn = document.createElement("button");
+agentBtn.id = "agentbtn";
+document.getElementById("mas").after(agentBtn);
+function renderAgentBtn() {
+  const n = agent.snap.size;
+  agentBtn.hidden = !n;
+  agentBtn.className = cfg.agentDrawings ? "on" : "";
+  agentBtn.textContent = `Agent ${n}`;
+  agentBtn.title = `${n} drawing${n === 1 ? "" : "s"} by your agents on this symbol: click to ${cfg.agentDrawings ? "hide" : "show"}`;
+}
+agentBtn.addEventListener("click", () => {
+  cfg.agentDrawings = !cfg.agentDrawings; saveSettings();
+  if (!cfg.agentDrawings) closeEditor();
+  placeAgent(agentList());
+});
+
+// hover text: any drawing with a `tip` shows it in a box while the mouse is over it (no click needed)
+const tipBox = document.createElement("div"); tipBox.id = "dtip"; tipBox.hidden = true;
+document.getElementById("chart").appendChild(tipBox);
+function drawingAt(e, onlyTips) {                // topmost drawing under the mouse (engine hit test)
+  const el = chart.chartElement().getBoundingClientRect();
+  const pane = candles.getPane().getHTMLElement().getBoundingClientRect();
+  const cur = { x: e.clientX - el.left - chart.priceScale("left").width(), y: e.clientY - pane.top };
+  const { width: w, height: h } = chart.paneSize(0);
+  if (cur.x < 0 || cur.y < 0 || cur.x > w || cur.y > h) return null;
+  const list = drawings.drawings();
+  for (let i = list.length - 1; i >= 0; i--) {
+    const d = list[i];
+    if (d.hidden || (onlyTips && !d.tip)) continue;
+    const pts = d.anchored ? [{ x: d.anchored.x * w, y: d.anchored.y * h }]
+      : d.points.map(p => ({ x: coords.timeToX(p.time), y: coords.priceToY(p.price) }));
+    if (pts.some(p => p.x == null || p.y == null)) continue;
+    try { if (LCD.hitTestKind(d, pts, cur, w, h, coords, false)) return d; } catch {}
+  }
+  return null;
+}
+let tipFrame = 0;
+document.getElementById("cv").addEventListener("mousemove", e => {
+  cancelAnimationFrame(tipFrame);
+  tipFrame = requestAnimationFrame(() => {
+    const d = pointerDown || drawings.tool() || !editor.hidden ? null : drawingAt(e, true);
+    if (!d) return void (tipBox.hidden = true);
+    tipBox.innerHTML = esc(d.tip) + (isAgent(d) ? `<small>${esc(d.group.slice(6))}</small>` : "");
+    tipBox.hidden = false;
+    const box = document.getElementById("chart").getBoundingClientRect();
+    const x = e.clientX - box.left, y = e.clientY - box.top;
+    tipBox.style.left = Math.min(x + 14, box.width - tipBox.offsetWidth - 70) + "px";
+    tipBox.style.top = (y + 18 + tipBox.offsetHeight > box.height - 30 ? y - tipBox.offsetHeight - 10 : y + 18) + "px";
+  });
+});
+document.getElementById("cv").addEventListener("mouseleave", () => { cancelAnimationFrame(tipFrame); tipBox.hidden = true; });
+
+// edit a drawing's texts: double-click it. "Label" = the text drawn on the chart, "Hover text" = the `tip`.
+// Changes apply as you type and save like any drawing change (agent drawings stay in the agent layer).
+const TEXT_KINDS = new Set(["text", "note", "pin", "comment", "price-note", "signpost", "callout"]);
+const labelOnStyle = d => !TEXT_KINDS.has(d.kind) && d.text === undefined &&
+  ("horzLabelsAlign" in (LCD.defaultStyleFor(d.kind) || {}) || /^(horizontal|vertical|cross)-/.test(d.kind));
+const editor = document.createElement("div"); editor.id = "dedit"; editor.hidden = true;
+document.getElementById("chart").appendChild(editor);
+let editingId = null;
+function closeEditor() { editor.hidden = true; editingId = null; }
+function openEditor(d, x, y) {
+  editingId = d.id; tipBox.hidden = true;
+  const onStyle = labelOnStyle(d);
+  editor.innerHTML = `<h4>${esc(d.kind)}${isAgent(d) ? ` · ${esc(d.group.slice(6))}` : ""}<span title="close (Esc)">✕</span></h4>
+    <label>Label <small>on the chart</small></label><textarea data-f="label" rows="1">${esc((onStyle ? d.style?.text : d.text) ?? "")}</textarea>
+    <label>Hover text <small>shown on mouse-over</small></label><textarea data-f="tip" rows="4">${esc(d.tip ?? "")}</textarea>`;
+  editor.hidden = false;
+  const box = document.getElementById("chart").getBoundingClientRect();
+  editor.style.left = Math.max(8, Math.min(x + 12, box.width - editor.offsetWidth - 70)) + "px";
+  editor.style.top = Math.max(8, Math.min(y + 12, box.height - editor.offsetHeight - 40)) + "px";
+  editor.querySelector("h4 span").onclick = closeEditor;
+  editor.querySelector('[data-f="tip"]').focus();
+  editor.oninput = ev => {
+    const cur = drawings.get(editingId); if (!cur) return closeEditor();
+    const v = ev.target.value, f = ev.target.dataset.f, next = structuredClone(cur);
+    if (f === "tip") { if (v) next.tip = v; else delete next.tip; }
+    else if (onStyle) next.style = { ...next.style, text: v };
+    else next.text = v;
+    drawings.update(next);
+  };
+}
+editor.addEventListener("keydown", e => { if (e.key === "Escape") { e.stopPropagation(); closeEditor(); } else e.stopPropagation(); });
+document.getElementById("cv").addEventListener("dblclick", e => {
+  if (drawings.tool()) return;
+  const d = drawingAt(e, false); if (!d) return;
+  const box = document.getElementById("chart").getBoundingClientRect();
+  openEditor(d, e.clientX - box.left, e.clientY - box.top);
+});
+drawings.on("textEdit", d => {                   // the engine's own text editing (pin, note, …) -> our editor
+  if (editingId === d.id) return;
+  const box = document.getElementById("chart").getBoundingClientRect(), r = document.getElementById("cv").getBoundingClientRect();
+  const p = d.anchored ? { x: 0, y: 0 } : { x: coords.timeToX(d.points[0].time) ?? 0, y: coords.priceToY(d.points[0].price) ?? 0 };
+  openEditor(d, r.left - box.left + p.x, r.top - box.top + p.y);
+});
+drawings.on("remove", d => { if (d.id === editingId) closeEditor(); });
+document.addEventListener("pointerdown", e => { if (!editor.hidden && !editor.contains(e.target)) closeEditor(); }, true);
 window.iv = { chart, candles, drawings };        // dev handle for the browser console
 
 // ---------- P/E column: P/E = price ÷ trailing-12-month EPS (SEC EDGAR, last 4 quarters).

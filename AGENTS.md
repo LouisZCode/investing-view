@@ -10,8 +10,8 @@ Rules for any agent working in this repo. Read these first, in this order:
 A minimal, personal TradingView replacement with **no account limits** that doubles as the **canvas for Luis's finance LLM**.
 Done so far: watchlist, candles, extended hours, MAs, style panel, drawing engine (no toolbar), P/E column, earnings diamonds + hourly schedule, **accounts** (SQLite, login, per-user watchlist/settings/drawings).
 Direction (2026-12-08): a **personal multi-user app**: Luis + maybe a few friends, each with their own watchlist, drawings and agents. Agents connect through an **MCP server per user** (API key) to read that user's watchlist and draw on their symbols.
-Done 2026-12-08: watchlist editing (WL-001 add via "+", WL-002 remove with Undo, WL-003 drag), HIST-001 status + history (who/when/what, perpetual drawings).
-Next candidates (Luis picks): DRAW-002 agent drawing layer · MCP-001 MCP server (tool list + design ready: `todo_list.md` MCP-001, `ARCHITECTURE.md` §11) · OPS-001 autostart · WL-005 search popup · FEATURE-007 buy zones (waits for his formulas) · FEATURE-008 trades + PnL.
+Done 2026-12-08: watchlist editing (WL-001 add via "+", WL-002 remove with Undo, WL-003 drag), HIST-001 status + history (who/when/what, perpetual drawings), DRAW-002 agent layer + hover text + text editor.
+Next candidates (Luis picks): MCP-001 MCP server (tool list + design ready: `todo_list.md` MCP-001, `ARCHITECTURE.md` §11) · DRAW-003 discount-% lines (needs: % from what?) · OPS-001 autostart · WL-005 search popup · FEATURE-007 buy zones (waits for his formulas) · FEATURE-008 trades + PnL.
 The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs any manual UX himself.
 
 ## Project laws
@@ -51,6 +51,7 @@ The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs a
 | 2026-12-08 | Accounts on **SQLite** (stdlib `sqlite3`, `data/iv.db`), not PostgreSQL; login with cookie sessions, API keys for agents; shared market data, per-user watchlist/settings/drawings | Luis: personal project for him + a few friends, each with their own agents via MCP; SQLite keeps "no dependencies" |
 | 2026-12-08 | HIST-001 P1: soft delete (`watchlist.status`) + append-only `events` history with actor (`user` / `agent:<key>`) and channel (`web` / `api` / `mcp` / `cli`); drawings perpetual, deleted drawings restorable from `events` | Luis: removed stocks must not clutter the list but nothing may be lost; must see when and whether he or an AI changed something |
 | 2026-12-08 | No "show removed" view: removed symbols stay hidden; re-adding with "+" (or an agent) is the only way back | Luis: keep the UI simple; adding again already restores row, drawings and history |
+| 2026-12-08 | DRAW-002: agent drawings on their own layer, **hover text** (`tip`) instead of click, everything editable by the person (double-click: label + hover text), live refresh 2 s, "Agent N" show/hide | Luis: agents write buy/sell pins with exposure change, average-price lines; text appears on mouse-over; he must be able to change it |
 
 ## Manager & Context Masters organization (installed 2026-12-04)
 

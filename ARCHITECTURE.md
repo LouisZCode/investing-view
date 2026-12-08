@@ -106,8 +106,13 @@ Every write route (add, remove, move, drawings) logs to `events` with the caller
 | GET | `/api/fundamentals?id=<id>` | `{eps, quarters[{end, eps}], entity, concept, source, pending}` or `{eps: null, reason}` | trailing-12-month diluted EPS from SEC EDGAR, cached 12 h in memory (6 h while `pending`) |
 | GET | `/api/earnings?id=<id>` | `{past[{date, eps?, forecast?, surprise?, quarter?}], next{date, estimated, when, forecast, quarter} \| null, fetched}` | from `data/earnings.json`, refetched when due |
 | POST | `/api/settings` | `{ok:true}` | body = full settings object; must be a JSON object |
-| GET | `/api/drawings?id=<id>` | this user's drawings for the symbol or `[]` | id must be in the symbol catalog |
-| POST | `/api/drawings?id=<id>` | `{ok:true}` | body = full array for that symbol (layer `user`); `[]` deletes the row |
+| GET | `/api/drawings?id=<id>` | this user's own drawings (layer `user`) or `[]` | id must be in the symbol catalog |
+| GET | `/api/drawings?id=<id>&layer=agent` | `{drawings, rev}` | all agents' drawings for the symbol + the layer revision |
+| GET | `/api/drawings/rev?id=<id>` | `{rev}` | agent-layer revision = id of its newest drawing event (0 = none); the chart polls it every 2 s |
+| POST | `/api/drawings?id=<id>` | browser: `{ok:true}`; agent key: `{rev, clean}` | body = whole array. **Browser** → its `user` layer (`[]` deletes the row). **Agent key** → that agent's own set in the `agent` layer (its drawings not in the body are deleted, other agents' stay; missing `id` → `ag_…`, `group` forced to `agent:<key label>`). An agent asking for `layer=user` → 400 |
+| POST | `/api/drawings/patch?id=<id>` | `{rev, clean}` | body `{upsert: [drawings], delete: [ids], rev}`, agent layer only. Browser: edit/delete any agent drawing (no new ones); agent: only its own group. `clean` = nobody else changed the layer since `rev` |
+
+Static files (pages, vendored JS) are sent with `Cache-Control: no-cache` (always revalidated → a new `index.html` is never served stale); `/api` answers with `no-store`.
 
 Candles / fundamentals / earnings accept any symbol in the shared catalog (not only the user's own list).
 
@@ -159,7 +164,8 @@ WAL mode (browser + scheduler + agents read while one writes). Passwords/tokens/
 ### Settings (`settings` table, per user)
 ```json
 {"candles": {"up": "#ef5350", "down": "#26a69a"},
- "mas": {"sma50": {"on": true, "color": "#42a5f5", "width": 2}, "sma200": {...}, "ema20": {...}, "ema50": {...}}}
+ "mas": {"sma50": {"on": true, "color": "#42a5f5", "width": 2}, "sma200": {...}, "ema20": {...}, "ema50": {...}},
+ "agentDrawings": true}
 ```
 Defaults live in `index.html` (`DEFAULTS`); the file only overrides. Missing keys fall back to defaults.
 
@@ -171,6 +177,22 @@ The plugin's own `Drawing` format (see `docs/vendor/lightweight-charts-drawing/r
   "style": {"color": "#2962ff", "width": 1, "lineStyle": "solid"}}]
 ```
 Point times are stored in **UTC**; the frontend adds/subtracts `TZ_SHIFT` on load/save (the chart runs on local-shifted times). Loaded through `importJSON` (validates + migrates old formats).
+
+**Two layers (DRAW-002):** `user` = what the person draws (saved as the whole array); `agent` = what their agents draw, each drawing tagged `"group": "agent:<key label>"`, changed **per drawing** (`patch_agent_drawings`), so an agent drawing and the person editing at the same time never overwrite each other. The person may edit or delete agent drawings (logged as `user`; the agent's next full write of its own set can overwrite such an edit, the history keeps both).
+
+**Extra fields we add** (the engine keeps unknown keys through `exportJSON`):
+| Field | Meaning |
+|---|---|
+| `tip` | **hover text**: shown in a box while the mouse is over the drawing, gone when it leaves (multi-line, `\n`). Any drawing, either layer |
+| `group` | `agent:<key label>` on agent drawings (absent on the user's) |
+
+Text the engine draws itself: lines (`horizontal-line`, `trend-line`, `ray`, …) → `style.text` (label on the line, e.g. `"Avg 596.20"`, + `textColor`); shapes (`rectangle`, …) and text tools (`pin`, `note`, `text`, `comment`, `callout`, `price-note`, `signpost`) → `text`. A `pin` shows its `text` only when selected, so buy/sell details go into `tip`. Agents may send a partial `style`: the browser fills the rest from `defaultStyleFor(kind)` (without it the engine draws a colorless, invisible shape).
+
+Example agent buy pin (the main use: every buy/sell with how it changed the exposure):
+```json
+{"id": "buy-2025-04-07", "kind": "pin", "points": [{"time": 1744032600, "price": 508.5}], "style": {"color": "#2962ff"},
+ "tip": "BUY · 7 Apr 2025, 15:42\n10 sh @ 508.50 = 5,085 €\nSPY exposure: 18.0% → 22.4% (+4.4 pp)"}
+```
 
 ## 6. Backend flow (`pool.py`)
 
@@ -254,8 +276,12 @@ loops:    every 10 s  pollQuotes → renderWatchlist + applyLive
 | remove (WL-002) | hovering a row shows a ✕ (over the Ext cell); click → `POST /api/watchlist/remove`, row gone, the next symbol opens if the removed one was open. A bar "X removed · Undo" sits above the account line for 6 s; Undo = add again + move before its old neighbour. The ✕ never starts a drag |
 | account line | bottom of the watchlist panel: "Logged in as <name>" + "log out" |
 | startup | `GET /api/me` → no session = go to `/login.html`; fills the account line at the bottom of the watchlist. `pollQuotes` sends you to the login page on a 401 (session expired / password changed) |
-| `loadDrawings(id)` | on symbol change: clear, GET `/api/drawings`, shift to local time, `importJSON` |
-| `drawings.on("change")` | debounced 400 ms POST per symbol; `pagehide` sends pending saves via `sendBeacon` |
+| `loadDrawings(id)` | on symbol change: clear, GET both layers in parallel, shift to local time, `importJSON` the user layer, then `takeAgent` (agent drawings + `defaultStyleFor` fill) → `agent = {id, snap, rev}` (`snap` = id → JSON as last saved) |
+| `drawings.on("change")` | split by `group`: user drawings → debounced 400 ms POST of the whole array (skipped when unchanged); agent drawings → diffed against `snap` → queued `{upsert, delete}` → `POST /api/drawings/patch` with our `rev` (`clean` answer → keep `rev`, else the next poll reloads). `pagehide` sends both via `sendBeacon` |
+| live refresh | every 2 s (tab visible): `GET /api/drawings/rev`; changed → reload the agent layer (`takeAgent`), but not while the mouse button is down, the editor is open or an agent patch is pending (retried next tick) |
+| "Agent N" button (top bar, after the MA buttons) | only when the symbol has agent drawings; toggles `cfg.agentDrawings` (saved): hidden = removed from the chart only, never deleted |
+| hover text (`#dtip`) | `mousemove` on `#cv` (rAF): topmost drawing with a `tip` under the mouse via the engine's `hitTestKind` (screen points from `makeCoords`) → box next to the cursor with the text + the agent name; hidden on leave / while dragging / tool armed |
+| text editor (`#dedit`) | **double-click** any drawing (or the engine's `textEdit`, e.g. a pin) → "Label" (`style.text` on lines, `text` on shapes/text tools) + "Hover text" (`tip`); applies while typing, saves like any change; Esc / click outside closes. Keys typed there never reach the engine (no Delete of the drawing) |
 
 **Watchlist semantics (TradingView-style)**
 | Market phase | Last | Chg% | Ext |
@@ -313,7 +339,7 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 | Accounts, API keys table, `Bearer` auth on every `/api` route | ACCT-001 | ✅ built |
 | Add / move symbols (`/api/watchlist/add`, `/move`) | WL-001, WL-003 | ✅ built (agent reuses them) |
 | Remove symbols (`/api/watchlist/remove`) | WL-002 | ✅ built (agent's `remove_from_watchlist` reuses it) |
-| Agent drawing layer + live refresh in the open chart | DRAW-002 | planned |
+| Agent drawing layer + live refresh + hover text + text editor | DRAW-002 | ✅ built (§4, §5 Drawings, §7); agents draw today with `POST /api/drawings` + key |
 | MCP server (tools below) | MCP-001 | planned, transport to confirm (§11.3) |
 | Create / revoke agent keys in the app | MCP-002 | planned (CLI `manage.py key add` ✅ exists) |
 | Reaching the server from friends' machines | SHARE-001 | open (Tailscale / own copy / tunnel) |
@@ -376,13 +402,11 @@ One tool layer (`mcp_tools.py`), called in-process by the `/mcp` route: same fun
 | `get_pe` | `pool.fetch_eps` ✅ | P/E = last price ÷ TTM EPS, computed in the tool |
 | `get_earnings` | `pool.fetch_earnings` ✅ | |
 | `list_drawings` | `db.get_drawings` ✅ both layers | returns kind, points (UTC + ISO), label, `group`, layer |
-| `draw_level` / `draw_zone` / `draw_trend_line` / `draw` | `db.put_drawings(..., layer="agent")` ✅ | tool builds plugin JSON, e.g. level = `{"kind": "horizontal-line", "points": [{"time": <now UTC>, "price": p}], "style": {"color": c, "text": label}, "name": label, "group": "agent:<key>", "locked": true}`; zone = `rectangle` with two corners; validated against `docs/vendor/lightweight-charts-drawing/references/drawing-model.md` |
-| `delete_drawing` / `clear_agent_drawings` | `db.get/put_drawings(layer="agent")` ✅ | only drawings with this key's `group` |
+| `draw_level` / `draw_zone` / `draw_trend_line` / `draw_pin` / `draw` | `db.patch_agent_drawings` ✅ | tool builds plugin JSON, e.g. level = `{"kind": "horizontal-line", "points": [{"time": <now UTC>, "price": p}], "style": {"color": c, "text": label}, "tip": hover}`; zone = `rectangle` with two corners + `text`; pin = buy/sell with `tip` (see §5 Drawings); `group` + `id` are set by `db`; not `locked` (the person may edit) |
+| `delete_drawing` / `clear_agent_drawings` | `db.patch_agent_drawings` (delete) / `db.replace_agent_drawings(…, [])` ✅ | only drawings with this key's `group` |
 
-### 11.6 Agent layer + live refresh (DRAW-002)
-- Table `drawings` already has `layer` ✅ (`user` | `agent`, PK `user_id, symbol_id, layer`).
-- Browser: loads both layers into the one `DrawingManager`; agent drawings are `locked` (selectable, no drag, no Delete) and carry `group: "agent:…"`. The debounced save filters them out, so it writes **only the user layer** → user edits can't erase agent drawings and vice versa.
-- New `GET /api/drawings/rev?id=` → `max(updated)` of both layers; the browser polls it every 2 s for the open symbol and re-imports when it changes (agent drew something → visible within ~2 s).
+### 11.6 Agent layer + live refresh (DRAW-002) ✅
+Built 2026-12-08: see §4 (routes), §5 Drawings (layers, `tip`, text fields, example), §7 (save split, live refresh, hover, editor, "Agent N" button).
 
 ### 11.7 Errors
 Tool errors return MCP `isError: true` with one plain sentence the LLM can act on ("Yahoo has no chart for XYZ", "NVDA is not on the watchlist", "server not running: start python3 server.py").
@@ -405,3 +429,4 @@ Tool errors return MCP `isError: true` with one plain sentence the LLM can act o
 | 2026-12-08 | MCP architecture (design) | `cf814e2` | §11 written: elements + status, `/mcp` + stdio bridge on one tool layer, key → user scope, tool → backend mapping, agent drawing layer with `locked` + `group`, live refresh. Nothing built |
 | 2026-12-08 | Remove symbols (WL-002) | `91d10c9` | ✕ on hover + 6 s Undo; `/api/watchlist/remove` (`db.remove_from_watchlist`, drawings kept) |
 | 2026-12-08 | Status + history (HIST-001) | `a0e98a5` | `watchlist.status` soft delete + added/removed at/by; append-only `events` (actor/via/action/details) for watchlist + drawing changes; `who` from session/API key/CLI; `/api/history`, `/api/watchlist/removed`, `manage.py history`; additive `MIGRATIONS` |
+| 2026-12-08 | Agent drawing layer + hover text (DRAW-002) | (this commit) | browser loads `user` + `agent` layers into one manager; user layer saved whole, agent layer per drawing (`/api/drawings/patch`, `db.patch_agent_drawings`, `rev` = newest agent drawing event); agent key POST = its own set (`replace_agent_drawings`); live refresh by polling `/api/drawings/rev` (2 s); `tip` hover text via `hitTestKind`; double-click text editor; "Agent N" show/hide (`cfg.agentDrawings`); static files `Cache-Control: no-cache` |
