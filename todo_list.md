@@ -15,7 +15,7 @@ Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add
 **Proposal-1:** Hover a row → small "✕" at the right → removed at once (`DELETE /api/watchlist?id=`). The user's drawings for that symbol stay in the database, so re-adding it brings them back.
 **Proposal-2:** Right-click menu on the row (Remove, Move to top, later: Move to list…).
 
-**Update 2026-12-08 (Luis):** Asked for explicitly: deleting stocks from the watchlist goes on the list (this item). Not built yet.
+**Update 2026-12-08 (Luis):** Asked for explicitly: deleting stocks from the watchlist goes on the list (this item). Not built yet. The same remove endpoint will serve the agent's `remove_from_watchlist` (MCP-001).
 
 ## WL-004: Several watchlists per user (opened 2026-12-08, Agent, optional)
 
@@ -44,6 +44,44 @@ Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add
 
 **Proposal-1:** `mcp_server.py` (stdio, Python stdlib, JSON-RPC by hand: no SDK dependency) that calls the running server's HTTP API with the user's API key (`IV_API_KEY` env). Tools: `list_watchlist`, `get_candles(id, tf)`, `get_quote`, `get_pe`, `get_earnings`, `list_drawings`, `draw_lines` / `draw_zone`, `clear_agent_drawings(id)`, later `add_to_watchlist`. Registered in the agent's `mcp.json` (pi, Claude Code, Claude Desktop). Needs DRAW-002 + the server running (OPS-001).
 **Proposal-2:** Same tools as an HTTP MCP endpoint inside `server.py` (`/mcp`, streamable HTTP + bearer key): no local script per agent, works for friends' agents on other machines too (with SHARE-001).
+
+**Update 2026-12-08 (Luis):** The agent must also be able to **add and delete stocks** on the watchlist. Not building the MCP yet; first the list of what the tools give the LLM. Every tool acts only on the account of the API key.
+
+**Planned tool list (v1, to confirm with Luis):**
+
+*Watchlist*
+| Tool | Input | Gives the LLM / does |
+|---|---|---|
+| `list_watchlist` | – | the user's symbols in order: id, name, type, last price, day change %, extended-hours % |
+| `search_symbols` | `query` | matches from Yahoo: ticker, name, type, exchange, "already in list" |
+| `add_to_watchlist` | `ticker` (e.g. `SAP.DE`), optional `before` | adds it (at the end or before a symbol), returns the symbol id; unknown ticker → clear error |
+| `remove_from_watchlist` | `id` | removes it; the user's and the agent's drawings for it are kept (come back when re-added) |
+| `move_in_watchlist` | `id`, `before` (id or end) | reorders, same as dragging |
+
+*Market data (read only, any symbol, not only listed ones)*
+| Tool | Input | Gives |
+|---|---|---|
+| `get_quote` | `id` | last price, session (pre/post), day change %, extended-hours price/% |
+| `get_candles` | `id`, `tf` (1m/1h/1W/1M), optional `limit` | OHLCV bars (time in UTC + ISO date) |
+| `get_pe` | `id` | TTM diluted EPS, P/E now, the quarters used, "10-Q pending" flag (US stocks) |
+| `get_earnings` | `id` | past release dates with EPS vs forecast / surprise %, the next date (estimated or confirmed) |
+
+*Drawings (agent layer only, see DRAW-002; the user's drawings are read-only for the agent)*
+| Tool | Input | Does |
+|---|---|---|
+| `list_drawings` | `id` | the user's + the agent's drawings on that symbol (kind, points, label, who drew it) |
+| `draw_level` | `id`, `price`, `label`, `color` | horizontal price line (buy level, stop, target) |
+| `draw_zone` | `id`, `price_from`, `price_to`, `label`, `color`, optional `time_from` / `time_to` | shaded price area (buy zone / "don't buy" zone) |
+| `draw_trend_line` | `id`, two points (date + price), `label`, `color` | trend line |
+| `draw` | `id`, a drawing in the plugin's JSON format | any of the 86 tools (fib, channels, text…), for advanced use |
+| `delete_drawing` | `id`, `drawing_id` | removes one of the agent's own drawings |
+| `clear_agent_drawings` | `id` (or all symbols) | removes everything the agent drew there, the user's drawings stay |
+
+*Later (own items)*: `draw_buy_zones(id, window, levels)` once Luis gives his formulas (FEATURE-007) · `add_trade` / `list_trades` / `get_pnl` (FEATURE-008) · `show_symbol(id, tf)` to switch the open chart (needs a live channel to the browser).
+
+*Never through the MCP*: password, API keys, other users' data, the user's own drawings (only read), settings/colors.
+
+**Dependencies:** WL-002 (the remove endpoint is shared with the ✕ button), DRAW-002 (agent layer + live refresh), OPS-001 (server must run).
 
 ## MCP-002: Create / revoke agent API keys in the app (opened 2026-12-08, Agent)
 
