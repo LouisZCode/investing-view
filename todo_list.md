@@ -378,3 +378,11 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 **Proposal-1:** TradingView-like fit always. **Proposal-2:** margins only. **Proposal-3:** + controls in the panel. Luis chose: an **on/off button** to compare.
 **Solution:** (`819d0af`) "Fit" button in the top bar, saved as `cfg.fit` (+ `cfg.fitMargins` 10%/8%). On: candles-only autoscale, re-fit on every switch; off: as before. Tested: off 20%/22% → on 10%/8%, survives reload, hand-dragged axis re-fits on a timeframe switch, back off restores 20%/10%.
 
+## UI-005: Purple current-price line (opened + solved 2026-12-08, Luis)
+**Situation:** Luis wants the dotted current-price line purple.
+**Solution:** (this commit) `cfg.candles.priceLine` (default "" = candle color, so other accounts are unchanged); candle panel row "Price line" with swatches + "auto"; Luis's account set to `#ab47bc`. Tested: color applied, auto → candle color, swatch back, survives reload. The axis label turns purple too (library behavior).
+
+## UI-004: Keep the zoom when switching symbols (opened + solved 2026-12-08, Luis)
+**Situation:** every symbol switch jumped back to the latest 150 bars, losing the zoom / period Luis had set.
+**Solution:** (this commit) same timeframe → keep the view: at the live edge the same bar count + right gap (NVDA 44 bars → SPY 44 bars), scrolled into history the same dates (SPY 2022 → AAPL 2022); timeframe change → latest bars as before.
+

@@ -169,7 +169,7 @@ WAL mode (browser + scheduler + agents read while one writes). Passwords/tokens/
 
 ### Settings (`settings` table, per user)
 ```json
-{"candles": {"up": "#ef5350", "down": "#26a69a"},
+{"candles": {"up": "#ef5350", "down": "#26a69a", "priceLine": "#ab47bc"},   // priceLine "" = last candle's color
  "mas": {"sma50": {"on": true, "color": "#42a5f5", "width": 2}, "sma200": {...}, "ema20": {...}, "ema50": {...}},
  "agentDrawings": true, "fit": false, "fitMargins": {"top": 0.1, "bottom": 0.08}}
 ```
@@ -265,7 +265,7 @@ loops:    every 10 s  pollQuotes → renderWatchlist + applyLive
 **Key functions**
 | Function | Does |
 |---|---|
-| `select(id, tf)` | **all at once** (2026-12-08): sets `want` (the clicked row lights up at once), fetches candles + (on a symbol change) both drawing layers + earnings + EPS **in parallel**, waits for candles/drawings/earnings, then swaps in **one synchronous step**: `state`, header, price precision, `applyCandles(res, true)`, `applyDrawings`, E diamonds. Until then the previous chart stays untouched. P/E (own column) fills in when its fetch lands. A newer click wins (`want` check) |
+| `select(id, tf)` | **all at once** (2026-12-08): sets `want` (the clicked row lights up at once), fetches candles + (on a symbol change) both drawing layers + earnings + EPS **in parallel**, waits for candles/drawings/earnings, then swaps in **one synchronous step**: `state`, header, price precision, `applyCandles`, `applyDrawings`, E diamonds. **Same timeframe keeps the zoom** (`captureView` / `restoreView`, UI-004): at the live edge = same number of bars + right gap; scrolled into history = same dates (a younger stock without those dates → latest 150 bars). A timeframe change jumps to the latest 150 bars. Until then the previous chart stays untouched. P/E (own column) fills in when its fetch lands. A newer click wins (`want` check) |
 | `state` / `want` | `state` = what the chart shows (used by live price, P/E, E diamonds, refresh); `want` = last click, still loading. Nothing applies data of `want` onto the candles of `state` |
 | `applyCandles(res, fit)` / `loadCandles(fit)` | apply bars → `bars` (global) → shading, candles, volume, `setMAs()`, E markers, `applyLive()`; `loadCandles` = the 60 s refresh of what is shown (skipped while a switch is pending) |
 | `applyLive()` | push the latest quote into the chart: update the last bar or start a new one (1m/1h use `q.last` incl. ext; 1W/1M use `q.reg`). A session change on 1h starts a bar on the half hour. Then `updateLastMA()`. |
@@ -467,4 +467,5 @@ Tool errors return MCP `isError: true` with one plain sentence the LLM can act o
 | 2026-12-08 | Symbol switch all at once | `047b9c2` | `select()`: candles, drawings, earnings, EPS fetched in parallel, applied in one synchronous swap (`state` = shown, `want` = loading); loaders split into fetch + apply. Fixes the new symbol's drawings / P/E / live price briefly landing on the old candles |
 | 2026-12-08 | Fit button (UI-003) | `819d0af` | on/off "Fit": candles-only autoscale + 10%/8% margins vs the library default (20%/10%, MAs included); saved in settings; re-fit on switch |
 | 2026-12-08 | MCP v2 (from the first real use) | `540ee25` | 16 tools: watchlist add/remove/order (`db.reorder_watchlist`, one event), `get_candles` 1D + `get_daily_closes` (`pool.fetch_daily`), `draw_trade_pins` (batch, hover = only the text), `delete_drawings` (exact ids, clear errors), `list_drawings` with points; `structuredContent` on every answer; short `instructions`. Tested: protocol script, real pi agent on a throwaway account (today's job in 5 calls), read-only pi check on Luis's account |
+| 2026-12-08 | Purple price line + keep zoom (UI-005, UI-004) | (this commit) | `cfg.candles.priceLine` (panel row "Price line" + "auto"; Luis = `#ab47bc`); symbol switch on the same timeframe keeps bars-from-edge or dates |
 

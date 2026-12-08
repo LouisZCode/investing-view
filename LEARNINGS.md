@@ -119,3 +119,8 @@
 - Batch tools: watchlist/price batches report per-item `failed` (one bad ticker shouldn't block the rest); drawing batches are all-or-nothing (a half-drawn set is worse than an error).
 - Drawings without the `<label>:` prefix (made before the recipe ids) are invisible to prefix-based `clear`; `delete_drawings` by exact id covers them.
 
+## 2026-12-08: price line, zoom, test races
+- `priceLineColor` colors the dotted line **and** the last-price label on the axis; `""` = the series' bar color.
+- Keeping the zoom across symbols: logical ranges are per series length, so store "bars from the right edge" at the live edge, and real times (`getVisibleRange`) when scrolled into history.
+- Never start a browser test in the same parallel tool batch as the account setup: the login raced the `set_password` and got 401 (looked like a login bug).
+

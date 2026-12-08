@@ -176,7 +176,7 @@ const MAS = [
 
 // look & feel: defaults here, personal overrides in the user's `settings` row (data/iv.db, auto-saved via /api/settings)
 const DEFAULTS = {
-  candles: { up: "#26a69a", down: "#ef5350" },
+  candles: { up: "#26a69a", down: "#ef5350", priceLine: "" },   // priceLine "" = the last candle's color
   mas: {
     sma50:  { on: true,  color: "#f7a600", width: 2 },
     sma200: { on: true,  color: "#e91e63", width: 2 },
@@ -239,8 +239,8 @@ fitBtn.addEventListener("click", () => { cfg.fit = !cfg.fit; saveSettings(); app
 
 const volColor = b => (b.close >= b.open ? cfg.candles.up : cfg.candles.down) + "55";
 function applyCandleColors() {
-  const { up, down } = cfg.candles;
-  candles.applyOptions({ upColor: up, downColor: down, wickUpColor: up, wickDownColor: down });
+  const { up, down, priceLine } = cfg.candles;
+  candles.applyOptions({ upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, priceLineColor: priceLine || "" });
   if (bars.length) volume.setData(bars.map(b => ({ time: b.time, value: b.volume, color: volColor(b) })));
 }
 function applyMA(m) {
@@ -373,6 +373,15 @@ function openPanel(target, x, y) {
   } else {
     panel.appendChild(colorRow("Up", cfg.candles.up, v => { cfg.candles.up = v; applyCandleColors(); saveSettings(); }));
     panel.appendChild(colorRow("Down", cfg.candles.down, v => { cfg.candles.down = v; applyCandleColors(); saveSettings(); }));
+    // current-price line (dotted): own color, or "auto" = the last candle's up/down color
+    const pl = colorRow("Price line", cfg.candles.priceLine || "#ab47bc", v => { cfg.candles.priceLine = v; applyCandleColors(); saveSettings(); auto.classList.remove("on"); });
+    const auto = document.createElement("span");
+    auto.className = "w" + (cfg.candles.priceLine ? "" : " on"); auto.textContent = "auto"; auto.title = "same color as the last candle";
+    auto.onclick = () => { cfg.candles.priceLine = ""; applyCandleColors(); saveSettings(); auto.classList.add("on");
+                           pl.querySelectorAll(".sw").forEach(s => s.classList.remove("on")); };
+    if (!cfg.candles.priceLine) pl.querySelectorAll(".sw").forEach(s => s.classList.remove("on"));
+    pl.appendChild(auto);
+    panel.appendChild(pl);
   }
   panel.hidden = false;
   const box = document.getElementById("chart").getBoundingClientRect();     // keep inside the chart
@@ -887,13 +896,15 @@ async function select(id, tf) {
                                            symbolChanged ? fetchEarnings(id) : null]);
   if (want.id !== id || want.tf !== tf) return;   // clicked something else meanwhile
   // ---- one synchronous swap = one repaint: header, scale, candles, MAs, E diamonds, drawings
+  const view = tf === state.tf && !res.error ? captureView() : null;   // same timeframe: keep the zoom (UI-004)
   state = { id, tf };
   const s = sym(id);
   document.getElementById("sym").textContent = id;
   document.getElementById("name").textContent = s.name;
   candles.applyOptions({ priceFormat: { type: "price", precision: s.decimals, minMove: 10 ** -s.decimals } });
   if (symbolChanged) { earnings = er; applyEPS({ reason: "loading…" }); renderNextHeader(); }
-  applyCandles(res, true);
+  applyCandles(res, !view);
+  if (view) restoreView(view);
   if (cfg.fit) candles.priceScale().applyOptions({ autoScale: true });   // a hand-dragged price axis re-fits on a switch
   if (symbolChanged) applyDrawings(id, dr);
   if (symbolChanged) {                            // P/E has its own column: filled in when it arrives, nothing moves
@@ -902,6 +913,22 @@ async function select(id, tf) {
   }
 }
 
+// UI-004: keep the zoom when switching symbols on the same timeframe. At the live edge (latest bar in view) keep how many
+// bars are shown + the empty space on the right; scrolled into history: keep the same dates.
+function captureView() {
+  const r = chart.timeScale().getVisibleLogicalRange();
+  if (!r || !bars.length) return null;
+  if (r.to >= bars.length - 1) return { edge: true, from: r.from - bars.length, to: r.to - bars.length };
+  const t = chart.timeScale().getVisibleRange();
+  return t && { edge: false, from: t.from, to: t.to };
+}
+function restoreView(v) {
+  const ts = chart.timeScale(), n = bars.length;
+  if (!n) return;
+  if (v.edge) return ts.setVisibleLogicalRange({ from: n + v.from, to: n + v.to });
+  if (v.to < bars[0].time) return ts.setVisibleLogicalRange({ from: n - 150, to: n + 8 });   // younger stock: nothing there
+  ts.setVisibleRange({ from: Math.max(v.from, bars[0].time), to: v.to });
+}
 const fetchCandles = (id, tf) => fetch(`/api/candles?id=${encodeURIComponent(id)}&tf=${tf}`).then(r => r.json()).catch(e => ({ error: e.message }));
 // fit=true: jump to the latest bars (symbol/timeframe switch); false: silent refresh, keep the view
 function applyCandles(res, fit) {
