@@ -66,7 +66,7 @@ flowchart LR
 | `server.py` | ✅ | HTTP server: static files + `/api/*` routes, login (cookie) / API-key auth, hourly scheduler thread. |
 | `db.py` | ✅ | SQLite store (stdlib `sqlite3`): schema, scrypt passwords, sessions, API keys, catalog, per-user watchlist/settings/drawings. |
 | `manage.py` | ✅ | Account CLI: `user add/passwd/list/del`, `key add`, `import` (old files → an account). |
-| `static/login.html` | ✅ | Login form → `POST /api/login` → `/`. |
+| `static/login.html` | ✅ | Login form (eye button shows/hides the password) → `POST /api/login` → `/`. |
 | `pool.py` | ✅ | All data logic: Yahoo + Tradegate fetchers, bar normalization, session tagging, quote math. `python3 pool.py` = CLI smoke test. |
 | `static/index.html` | ✅ | The whole frontend (HTML + CSS + JS in one file). |
 | `static/vendor/lightweight-charts-5.3.0.js` | ✅ | Chart engine, vendored (no CDN at runtime). |

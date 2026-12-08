@@ -6,7 +6,7 @@ Minimal personal chart viewer: your watchlist + candles, free data, no account l
     python3 manage.py user add <name>   # once: create your account (asks for a password)
     python3 server.py                   # then open http://localhost:8765 and log in
 
-Every account has its own watchlist, look and drawings, stored in `data/iv.db` (SQLite, local, gitignored). New accounts start with the symbols in `watchlist.example.json`. Change your password: `python3 manage.py user passwd <name>`.
+Every account has its own watchlist, look and drawings, stored in `data/iv.db` (SQLite, local, gitignored). New accounts start with the symbols in `watchlist.example.json`. Change your password: `python3 manage.py user passwd <name>` (add `--show` to see what you type). The login page has an eye button to show the password.
 
 Timeframes: **1m** (7 days) · **1h** (2 years) · **1W** · **1M** (full history).
 

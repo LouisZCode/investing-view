@@ -2,6 +2,7 @@
 
     python3 manage.py user add <name>        create an account (asks for a password; without a terminal it prints a random one)
     python3 manage.py user passwd <name>     change the password (logs out every browser)
+                                             add --show to see what you type (add and passwd)
     python3 manage.py user list
     python3 manage.py user del <name>
     python3 manage.py key add <name> <label> create an API key for an agent (MCP-001); shown once
@@ -22,13 +23,17 @@ import db
 ROOT = db.ROOT
 
 
-def _password():
+def _password(show=False):
     if sys.stdin.isatty():
+        ask = input if show else getpass.getpass       # --show: visible typing, no second entry needed
         while True:
-            a = getpass.getpass("password: ")
-            if len(a) >= 8 and a == getpass.getpass("again: "):
+            a = ask("new password: ")
+            if len(a) < 8:
+                print("min. 8 characters, try again")
+            elif show or a == ask("same again: "):
                 return a, False
-            print("min. 8 characters, both entries equal")
+            else:
+                print("the two entries differ, try again")
     return secrets.token_urlsafe(12), True
 
 
@@ -61,13 +66,15 @@ def import_files(name):
 
 def main(a):
     db.init()
+    show = "--show" in a
+    a = [x for x in a if x != "--show"]
     if a[:2] == ["user", "add"] and len(a) == 3:
-        pw, generated = _password()
+        pw, generated = _password(show)
         uid = db.add_user(a[2], pw)
         db.set_watchlist(uid, _read(os.path.join(ROOT, "watchlist.example.json"), []))
         print(f"user {a[2]} created" + (f", password: {pw}  (change it: python3 manage.py user passwd {a[2]})" if generated else ""))
     elif a[:2] == ["user", "passwd"] and len(a) == 3:
-        pw, generated = _password()
+        pw, generated = _password(show)
         db.set_password(a[2], pw)
         print("password changed" + (f": {pw}" if generated else ""))
     elif a[:2] == ["user", "list"]:

@@ -16,6 +16,11 @@
   input:focus { outline:none; border-color:var(--accent); }
   button { width:100%; margin-top:16px; padding:8px; background:var(--accent); color:#fff; border:0; border-radius:4px;
            font:inherit; font-weight:600; cursor:pointer; }
+  .pw { position:relative; }
+  .pw input { padding-right:34px; }
+  #eye { position:absolute; right:4px; top:50%; transform:translateY(-50%); width:26px; height:26px; margin:0; padding:0;
+         background:none; color:var(--dim); display:flex; align-items:center; justify-content:center; }
+  #eye:hover, #eye.on { color:var(--text); }
   #err { color:#ef5350; min-height:16px; margin-top:10px; }
 </style>
 </head>
@@ -23,11 +28,25 @@
 <form id="f">
   <h1>investingview</h1>
   <label for="u">Username</label><input id="u" autocomplete="username" autofocus required>
-  <label for="p">Password</label><input id="p" type="password" autocomplete="current-password" required>
+  <label for="p">Password</label>
+  <div class="pw"><input id="p" type="password" autocomplete="current-password" required>
+    <button type="button" id="eye" title="show password" aria-label="show password">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>
+        <line id="slash" x1="3" y1="3" x2="21" y2="21"/></svg></button></div>
   <button>Log in</button>
   <div id="err"></div>
 </form>
 <script>
+const eye = document.getElementById("eye");
+eye.onclick = () => {                              // show / hide what you type
+  const show = p.type === "password";
+  p.type = show ? "text" : "password";
+  eye.classList.toggle("on", show);
+  document.getElementById("slash").style.display = show ? "none" : "";
+  eye.title = eye.ariaLabel = show ? "hide password" : "show password";
+  p.focus();
+};
 document.getElementById("f").onsubmit = async ev => {
   ev.preventDefault();
   const err = document.getElementById("err");
