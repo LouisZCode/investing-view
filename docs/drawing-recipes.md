@@ -3,11 +3,12 @@
 > Source of truth for how agents draw on Investing View. The MCP server (MCP-001) sends this file to every
 > agent (server `instructions` + a `get_drawing_guide` tool), and its recipe tools build exactly these drawings,
 > so an agent only supplies the numbers and the layout follows automatically.
-> Recipes agreed with Luis on 2026-12-08 (tested on PLTR). Change a recipe here first, then in the tools.
+> Recipes agreed with Luis on 2026-12-08 (tested on PLTR). Change a recipe here first, then in `recipes.py` (the code
+> behind both the MCP tools and `python3 manage.py draw …`).
 
 ## General rules
 1. **Your own layer.** Everything you draw lands on the `agent` layer, tagged `agent:<your key label>`. You can never change the person's own drawings. The person *can* edit or delete yours (it is logged).
-2. **Re-draw = update, never duplicate.** Use stable ids (below). Drawing an id that exists replaces it.
+2. **Re-draw = update, never duplicate.** Use stable ids (below). Drawing an id that exists replaces it. The recipe tools (`recipes.py`) store ids as `<your label>:<recipe id>`, e.g. `pi:zone-cheap`, so two agents never collide.
 3. **Times are UTC Unix seconds**, prices in the symbol's currency. Use the bar time of the day/candle you mean (daily bar = market open time of that day).
 4. **Hover text (`tip`) carries the details.** It appears only while the mouse is over the drawing. Plain text, `\n` for new lines. Keep the label on the chart short.
 5. **Colors** (fixed meaning, the person reads them at a glance):
@@ -66,7 +67,7 @@ When: to show where the price sits in its 2-year range. Red half = expensive / r
 ## 4. Discount lines
 When: to show how far below the high a price is. Reference = the 2-year high (state it in the `tip`; on PLTR it was also the all-time high).
 - ids `discount-10`, `discount-25`, `discount-50`
-- price = high × (1 − p): −10% **red**, −25% and −50% **green**
+- price = high × (1 − p): −10% **red**, −25% and −50% **green** (other levels: under 25% red, 25% and more green). Re-drawing with other levels removes this agent's old discount lines
 - `horizontal-line`, label = only the percentage, **on the right** end of the line; **no price box on the axis** (the person wants the %, not the price, highlighted); the exact price goes in `tip`
 ```json
 {"id": "discount-25", "kind": "horizontal-line", "points": [{"time": <today>, "price": 159.70}],

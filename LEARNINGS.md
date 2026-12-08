@@ -92,3 +92,8 @@
 - After an amend + force push, GitHub **still serves the old commit by SHA** (`gh api repos/<r>/commits/<sha>`). Only deleting the repo (or GitHub Support) purges it.
 - `gh repo delete` needs the `delete_repo` scope: `gh auth refresh -h github.com -s delete_repo` (device code in the browser; it can run in the background and wait).
 - `gh repo create --source . --push` fails with "Unable to add remote origin" when `origin` already exists. The repo is still created → just `git push -u origin main`.
+
+## 2026-12-08: recipes from daily candles
+- The app's timeframes have no daily candles; `recipes.py` asks Yahoo for `interval=1d` with `period1/period2` (`pool._yahoo_chart(…, "1d", days)`). Daily bar times = market open in UTC → the bar's **exchange date** needs `meta.gmtoffset` (a pin "on 2025-12-08" matches the bar whose open + offset falls on that day; weekends/holidays → error with the nearest trading day).
+- High/low of the window use daily **highs/lows**, not closes; the same window computed from weekly bars would match here, but intraday extremes only show up in daily (or finer) data.
+

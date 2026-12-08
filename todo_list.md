@@ -77,6 +77,8 @@ Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add
 
 **Update 2026-12-08 (Luis):** the drawing recipes are guidelines the MCP must give every LLM, and lines must align automatically. → `docs/drawing-recipes.md` is the guide; the MCP sends it as server `instructions` and via `get_drawing_guide`; recipe tools (`draw_trade_pin`, `draw_average_line`, `draw_risk_zones`, `draw_discount_lines`) compute window, high/low, prices, ids, colors and label positions server-side (ARCHITECTURE §11.5).
 
+**Update 2026-12-08 (Luis, P1 = local first, two steps):** looked at Youtube-2-Text: TubeText = one streamable-HTTP `/mcp` URL (pi registers just the URL), ~6 tools with one-line descriptions, safe by design, one-paste setup prompt; Langfuse MCP = per-person registration, keys never committed. Plan: **A)** recipes as code + terminal command → ✅ (this commit): `recipes.py` + `manage.py draw`, tested on a throwaway account (PLTR identical to the approved picture, live refresh, errors for non-trading day / bad levels / unknown symbol or user). **B)** local-only `/mcp` in `server.py` calling the same `recipes.py`, registered in `~/.pi/agent/mcp.json` by URL + key → next.
+
 ## MCP-002: Create / revoke agent API keys in the app (opened 2026-12-08, Agent)
 
 **Situation:** Keys exist (`manage.py key add <user> <label>`, table `api_keys`), but friends can't run commands on Luis's Mac.

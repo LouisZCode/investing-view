@@ -26,6 +26,17 @@ Moving averages: **SMA 50 / SMA 200** (on by default) and **EMA 20 / EMA 50** (o
 
 **Agent drawings:** your AI agents draw on their own layer, so they never overwrite your drawings and you never overwrite theirs. What an agent draws shows up on the open chart within ~2 seconds. You can still move, edit or delete agent drawings (it's all in the history). The **Agent N** button in the top bar (only when there are agent drawings) hides or shows them. Until the MCP server exists, an agent draws with its key: `POST /api/drawings?id=SPY` with `Authorization: Bearer iv_…` and the drawings as JSON (format in `ARCHITECTURE.md` §5). **How agents should draw** (buy/sell pins, average line, risk zones, discount lines: colors, labels, layout) is fixed in [`docs/drawing-recipes.md`](docs/drawing-recipes.md); the MCP server will hand that guide to every agent.
 
+**Draw the recipes from the terminal** (what the MCP will let agents do; shows up on the open chart within ~2 s):
+```
+python3 manage.py draw luis zones PLTR                 # 2-year risk zones
+python3 manage.py draw luis discount PLTR              # −10 / −25 / −50 % from the 2-year high (or e.g. 10,20,30)
+python3 manage.py draw luis avg PLTR 80                # average buy price line
+python3 manage.py draw luis buy PLTR 2025-12-08 181.49 "Increasing my position from 0% to 5%"
+python3 manage.py draw luis list PLTR                  # what agents drew there
+python3 manage.py draw luis clear PLTR pins            # zones | discount | avg | pins | all (kept in the history)
+```
+They are drawn as agent "cli"; add `--as pi` to draw as (and update) the agent "pi".
+
 No dependencies (Python stdlib + vendored TradingView Lightweight Charts v5.3.0, Apache 2.0).
 
 ## Adding symbols
@@ -53,7 +64,8 @@ A whole list can also be loaded from a local `watchlist.json` (same format as `w
 | File | What |
 |---|---|
 | `data/iv.db` | **Your** accounts, watchlists, look and drawings (SQLite, local only, gitignored). Back it up. |
-| `manage.py` | Accounts: `user add / passwd / list / del`, `key add` (agent key), `import` |
+| `manage.py` | Accounts: `user add / passwd / list / del`, `key add` (agent key), `history`, `import`, `draw` (drawing recipes) |
+| `recipes.py` | The drawing recipes as code (used by `manage.py draw` and the coming MCP server). |
 | `db.py` | Database layer (stdlib `sqlite3`) |
 | `watchlist.example.json` | Starter watchlist for new accounts |
 | `pool.py` | Fetchers (Yahoo candles/quotes, Tradegate live). `python3 pool.py` = fill `data/` + print table. |

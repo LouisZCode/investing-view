@@ -7,6 +7,14 @@
     python3 manage.py user del <name>
     python3 manage.py key add <name> <label> create an API key for an agent (MCP-001); shown once
     python3 manage.py history <name> [symbol] [n]   the last n changes (default 30): who, when, what
+    python3 manage.py draw <name> <recipe> <SYMBOL> ...   agent drawings from docs/drawing-recipes.md (local test of
+                                             what the MCP will do; drawn as agent "cli", --as <label> = as that agent):
+        zones    <SYMBOL> [years]            2-year risk zones (red = expensive half, green = cheap half)
+        discount <SYMBOL> [10,25,50]         lines below the 2-year high (under 25% red, else green)
+        avg      <SYMBOL> <price> ["note"]   average buy price line
+        buy|sell <SYMBOL> <YYYY-MM-DD> <price> ["note"]   trade pin, e.g. "Increasing my position from 0% to 5%"
+        list     <SYMBOL>                    all agent drawings on the symbol
+        clear    <SYMBOL> [zones|discount|avg|pins|all|<id>]   remove (kept in the history)
     python3 manage.py import <name>          watchlist.json -> <name>'s watchlist (replaces it, keeps the order);
                                              settings.json / drawings/ only where <name> has none yet (never overwrites)
 
@@ -65,6 +73,39 @@ def import_files(name):
     print(f"imported into {name}: watchlist {len(wl) if wl else 0} symbols, settings {'yes' if st else 'kept'}, drawings {n} symbols")
 
 
+def draw(a):
+    """manage.py draw <name> <recipe> <SYMBOL> ... [--as <label>]"""
+    import recipes
+    label = "cli"
+    if "--as" in a:
+        i = a.index("--as")
+        label, a = a[i + 1], a[:i] + a[i + 2:]
+    name, what, sid, rest = a[0], a[1], a[2], a[3:]
+    try:
+        uid = db.user_id(name)
+        if what == "list":
+            for d in recipes.listing(uid, sid):
+                print(f"{d['id']:28} {d['by']:10} {d['kind']:16} {d['label']:12} {d['tip'].splitlines()[0] if d['tip'] else ''}")
+            return
+        if what == "zones":
+            r = recipes.risk_zones(uid, sid, label, float(rest[0]) if rest else 2)
+        elif what == "discount":
+            r = recipes.discount_lines(uid, sid, label, [int(x) for x in rest[0].split(",")] if rest else (10, 25, 50))
+        elif what == "avg" and rest:
+            r = recipes.average_line(uid, sid, label, float(rest[0]), " ".join(rest[1:]))
+        elif what in ("buy", "sell") and len(rest) >= 2:
+            r = recipes.trade_pin(uid, sid, label, what, rest[0], float(rest[1]), " ".join(rest[2:]))
+        elif what == "clear":
+            r = recipes.clear(uid, sid, label, rest[0] if rest else "all")
+        else:
+            raise ValueError(f"unknown recipe or missing values: {what} (see python3 manage.py)")
+    except (ValueError, LookupError) as e:
+        print(f"error: {e}")
+        sys.exit(1)
+    print(r["summary"])
+    print(f"drew {len(r['drew'])}, removed {len(r['deleted'])} as agent:{label} -> open {r['symbol']} in the browser (live within ~2 s)")
+
+
 def main(a):
     db.init()
     show = "--show" in a
@@ -97,6 +138,8 @@ def main(a):
                      else (d.get("drawing") or d.get("after") or {}).get("kind", "") if e["action"].startswith("drawing") else "")
             print(f"{_t.strftime('%Y-%m-%d %H:%M', _t.localtime(e['time']))}  {e['actor']:22} {e['via']:4} "
                   f"{e['action']:17} {e['symbol'] or '':8} {extra}")
+    elif a[:1] == ["draw"] and len(a) >= 4:
+        draw(a[1:])
     elif a[:1] == ["import"] and len(a) == 2:
         import_files(a[1])
     else:
