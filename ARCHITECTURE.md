@@ -288,4 +288,4 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 | 2026-12-04 | P/E column (v1, trial) | `e3f5f72` | `pool.fetch_eps` (SEC EDGAR) → `/api/fundamentals`; `#pe` column beside the price axis showing price ÷ TTM EPS; chart moved into `#cv` |
 | 2026-12-04 | Earnings markers + schedule | `9f05961` | `fetch_earnings` (SEC 8-K 2.02 + Nasdaq) → `data/earnings.json` + `/api/earnings`; hourly `scheduler` thread in `server.py`; `pending` 10-Q detection; "E" markers, legend result, next date; P/E quarter note |
 | 2026-12-04 | Earnings diamonds at the date axis | `804f751` | series markers replaced by the `#elayer` HTML strip above the date axis (diamonds, tooltip per release) |
-| 2026-12-08 | Accounts (SQLite) | (this commit) | `db.py` + `manage.py` + `login.html`; cookie sessions + API keys; per-user watchlist/settings/drawings; shared symbol catalog + market-data caches; legacy files imported into `luis` |
+| 2026-12-08 | Accounts (SQLite) | `9bc46c5` | `db.py` + `manage.py` + `login.html`; cookie sessions + API keys; per-user watchlist/settings/drawings; shared symbol catalog + market-data caches; legacy files imported into `luis` |
