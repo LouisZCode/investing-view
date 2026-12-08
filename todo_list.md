@@ -83,6 +83,8 @@ Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add
 
 **Dependencies:** WL-002 (the remove endpoint is shared with the ✕ button), DRAW-002 (agent layer + live refresh), OPS-001 (server must run).
 
+**Update 2026-12-08 (Luis):** Architecture of all agent/MCP elements written first (`ARCHITECTURE.md` §11, design only). After building, §11 is updated with how it was actually built.
+
 ## MCP-002: Create / revoke agent API keys in the app (opened 2026-12-08, Agent)
 
 **Situation:** Keys exist (`manage.py key add <user> <label>`, table `api_keys`), but friends can't run commands on Luis's Mac.

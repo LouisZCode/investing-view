@@ -6,8 +6,10 @@
 ## 1. What it is
 
 A personal, minimal TradingView-style chart viewer that runs on your own machine:
-watchlist + candlestick chart + moving averages + extended hours, fed by **free** data,
-with **no account limits**. One Python process, one HTML page, no build step, no dependencies.
+watchlist + candlestick chart + moving averages + extended hours + P/E + earnings, fed by **free** data,
+with **no account limits**. Accounts (Luis + a few friends), each with their own watchlist, look and drawings,
+and (planned, §11) their own **agents** that read the watchlist and draw through an MCP server.
+One Python process, one HTML page, one SQLite file, no build step, no dependencies.
 
 ```
 python3 server.py   →   http://localhost:8765
@@ -286,7 +288,92 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 - Smoke test data layer: `python3 pool.py`.
 - Repo: https://github.com/LouisZCode/investing-view (public; personal files are gitignored).
 
-## 11. Phase ledger (append-only)
+## 11. PLANNED: agents & MCP (design, not built yet)
+
+> Status 2026-12-08: **design only**. Nothing in this section exists in code unless marked ✅.
+> When an element is built, its final form moves into §2–§7, this section is shortened to what is still open,
+> and the phase ledger (§12) gets a row ("how it was built"). Tool list = `todo_list.md` MCP-001.
+
+### 11.1 Elements and status
+| Element | Todo | Status |
+|---|---|---|
+| Accounts, API keys table, `Bearer` auth on every `/api` route | ACCT-001 | ✅ built |
+| Add / move symbols (`/api/watchlist/add`, `/move`) | WL-001, WL-003 | ✅ built (agent reuses them) |
+| Remove symbols (`/api/watchlist/remove`) | WL-002 | planned (shared by the ✕ button and the agent) |
+| Agent drawing layer + live refresh in the open chart | DRAW-002 | planned |
+| MCP server (tools below) | MCP-001 | planned, transport to confirm (§11.3) |
+| Create / revoke agent keys in the app | MCP-002 | planned (CLI `manage.py key add` ✅ exists) |
+| Reaching the server from friends' machines | SHARE-001 | open (Tailscale / own copy / tunnel) |
+| Server always running (agents need it) | OPS-001 | open (LaunchAgent) |
+
+### 11.2 Big picture
+```mermaid
+flowchart LR
+    subgraph AgentSide["User's agent (pi, Claude Code, Claude Desktop…)"]
+        LLM["LLM"]
+        BR["mcp_stdio.py<br/>(tiny bridge, only for<br/>stdio-only agents)"]
+    end
+    subgraph Server["server.py (:8765)"]
+        MCP["/mcp endpoint<br/>JSON-RPC: initialize,<br/>tools/list, tools/call"]
+        TOOLS["mcp_tools.py<br/>tool schemas + handlers"]
+        API["/api/* (browser)"]
+    end
+    DB[("data/iv.db<br/>watchlist · drawings(layer)<br/>api_keys")]
+    POOL["pool.py<br/>Yahoo · SEC · Nasdaq"]
+    UI["Browser chart"]
+
+    LLM -- "HTTP + Authorization: Bearer iv_…" --> MCP
+    LLM -. "stdio" .-> BR -. "HTTP + Bearer" .-> MCP
+    MCP --> TOOLS
+    TOOLS -- "user_id from the key" --> DB
+    TOOLS --> POOL
+    API --> DB
+    UI -- "polls /api/drawings/rev (2 s)" --> API
+```
+One tool layer (`mcp_tools.py`), called in-process by the `/mcp` route: same functions the browser routes use (`db.*`, `pool.*`), so the agent and the UI can never drift apart.
+
+### 11.3 Transport (to confirm with Luis: MCP-001 Proposal-1 vs 2)
+- **Recommended design = both, one code path:** `POST /mcp` inside `server.py` (MCP "streamable HTTP", JSON-RPC 2.0, plain JSON responses, no streaming needed) + `mcp_stdio.py` (~30 lines: reads JSON-RPC lines from stdin, forwards each to `/mcp` with the key, prints the answer) for agents that only speak stdio.
+- Hand-written JSON-RPC, stdlib only (no MCP SDK → "no dependencies" law holds). Methods: `initialize`, `notifications/initialized`, `tools/list`, `tools/call`, `ping`.
+- Agent config examples (key from `manage.py key add luis finance-agent`):
+```json
+{"mcpServers": {"investingview": {"url": "http://localhost:8765/mcp",
+                                   "headers": {"Authorization": "Bearer iv_…"}}}}
+{"mcpServers": {"investingview": {"command": "python3", "args": ["/path/to/investingview/mcp_stdio.py"],
+                                   "env": {"IV_URL": "http://localhost:8765", "IV_API_KEY": "iv_…"}}}}
+```
+
+### 11.4 Auth and scope
+- Key `iv_…` (shown once) → `sha256` → `api_keys` row → **user**. Every tool runs with that `user_id`; there is no parameter to name another user.
+- The key's label (e.g. `finance-agent`) becomes the drawing owner tag `group: "agent:finance-agent"`, so several agents of one user stay apart.
+- Never reachable through tools: passwords, keys, settings/colors, other users, editing or deleting the **user's** drawings.
+- Each call is logged in the server log: `[mcp] luis finance-agent add_to_watchlist SAP.DE ok`.
+
+### 11.5 Tool → backend mapping
+| Tool | Backend (✅ exists / new) | Notes |
+|---|---|---|
+| `list_watchlist` | `db.watchlist` ✅ + `pool.fetch_all_quotes` ✅ | merged: symbol + last / chg / ext |
+| `search_symbols` | `pool.search` ✅ | marks "in list" like `/api/search` |
+| `add_to_watchlist` | `pool.symbol_from_yahoo` ✅ + `db.add_to_watchlist` ✅ (+ `before` → `db.move_in_watchlist` ✅) | |
+| `remove_from_watchlist` | `db.remove_from_watchlist` **new (WL-002)** | deletes the `watchlist` row only; drawings stay |
+| `move_in_watchlist` | `db.move_in_watchlist` ✅ | |
+| `get_quote` | `pool.fetch_quote` ✅ | any catalog symbol; a ticker not in the catalog is added to the catalog (not the list) first |
+| `get_candles` | `pool.fetch_candles` ✅ | `limit` (default 300) cuts from the end; adds ISO dates for the LLM |
+| `get_pe` | `pool.fetch_eps` ✅ | P/E = last price ÷ TTM EPS, computed in the tool |
+| `get_earnings` | `pool.fetch_earnings` ✅ | |
+| `list_drawings` | `db.get_drawings` ✅ both layers | returns kind, points (UTC + ISO), label, `group`, layer |
+| `draw_level` / `draw_zone` / `draw_trend_line` / `draw` | `db.put_drawings(..., layer="agent")` ✅ | tool builds plugin JSON, e.g. level = `{"kind": "horizontal-line", "points": [{"time": <now UTC>, "price": p}], "style": {"color": c, "text": label}, "name": label, "group": "agent:<key>", "locked": true}`; zone = `rectangle` with two corners; validated against `docs/vendor/lightweight-charts-drawing/references/drawing-model.md` |
+| `delete_drawing` / `clear_agent_drawings` | `db.get/put_drawings(layer="agent")` ✅ | only drawings with this key's `group` |
+
+### 11.6 Agent layer + live refresh (DRAW-002)
+- Table `drawings` already has `layer` ✅ (`user` | `agent`, PK `user_id, symbol_id, layer`).
+- Browser: loads both layers into the one `DrawingManager`; agent drawings are `locked` (selectable, no drag, no Delete) and carry `group: "agent:…"`. The debounced save filters them out, so it writes **only the user layer** → user edits can't erase agent drawings and vice versa.
+- New `GET /api/drawings/rev?id=` → `max(updated)` of both layers; the browser polls it every 2 s for the open symbol and re-imports when it changes (agent drew something → visible within ~2 s).
+
+### 11.7 Errors
+Tool errors return MCP `isError: true` with one plain sentence the LLM can act on ("Yahoo has no chart for XYZ", "NVDA is not on the watchlist", "server not running: start python3 server.py").
+
+## 12. Phase ledger (append-only)
 
 | Date | Phase | Commit | What changed in the architecture |
 |---|---|---|---|
@@ -301,3 +388,4 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 | 2026-12-08 | Accounts (SQLite) | `9bc46c5` | `db.py` + `manage.py` + `login.html`; cookie sessions + API keys; per-user watchlist/settings/drawings; shared symbol catalog + market-data caches; legacy files imported into `luis` |
 | 2026-12-08 | Add symbols (WL-001) | `aef01cb` | "+" search box → `/api/search` (Yahoo) → `/api/watchlist/add` (catalog entry from chart meta); account line moved to the bottom of the watchlist; fix: last symbol/timeframe remembered again |
 | 2026-12-08 | Drag to reorder (WL-003) | `ef4b253` | mouse drag with drop line + `/api/watchlist/move` (`db.move_in_watchlist`, REAL `pos` midpoints) |
+| 2026-12-08 | MCP architecture (design) | (this commit) | §11 written: elements + status, `/mcp` + stdio bridge on one tool layer, key → user scope, tool → backend mapping, agent drawing layer with `locked` + `group`, live refresh. Nothing built |
