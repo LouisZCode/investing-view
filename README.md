@@ -24,7 +24,7 @@ Moving averages: **SMA 50 / SMA 200** (on by default) and **EMA 20 / EMA 50** (o
 
 **Texts on drawings:** **double-click** any drawing to edit its *Label* (text shown on the chart, e.g. "Avg 596.20" on a line) and its *Hover text* (appears in a box only while the mouse is over the drawing, e.g. a buy pin's date, size and exposure change).
 
-**Agent drawings:** your AI agents draw on their own layer, so they never overwrite your drawings and you never overwrite theirs. What an agent draws shows up on the open chart within ~2 seconds. You can still move, edit or delete agent drawings (it's all in the history). The **Agent N** button in the top bar (only when there are agent drawings) hides or shows them. Until the MCP server exists, an agent draws with its key: `POST /api/drawings?id=SPY` with `Authorization: Bearer iv_…` and the drawings as JSON (format in `ARCHITECTURE.md` §5).
+**Agent drawings:** your AI agents draw on their own layer, so they never overwrite your drawings and you never overwrite theirs. What an agent draws shows up on the open chart within ~2 seconds. You can still move, edit or delete agent drawings (it's all in the history). The **Agent N** button in the top bar (only when there are agent drawings) hides or shows them. Until the MCP server exists, an agent draws with its key: `POST /api/drawings?id=SPY` with `Authorization: Bearer iv_…` and the drawings as JSON (format in `ARCHITECTURE.md` §5). **How agents should draw** (buy/sell pins, average line, risk zones, discount lines: colors, labels, layout) is fixed in [`docs/drawing-recipes.md`](docs/drawing-recipes.md); the MCP server will hand that guide to every agent.
 
 No dependencies (Python stdlib + vendored TradingView Lightweight Charts v5.3.0, Apache 2.0).
 
@@ -59,6 +59,7 @@ A whole list can also be loaded from a local `watchlist.json` (same format as `w
 | `pool.py` | Fetchers (Yahoo candles/quotes, Tradegate live). `python3 pool.py` = fill `data/` + print table. |
 | `server.py` | Local proxy + static server (browsers can't call Yahoo/Tradegate directly). |
 | `static/index.html` | Chart + watchlist UI. `static/login.html` = login page. |
+| `docs/drawing-recipes.md` | The agreed drawing recipes for agents (guidelines the MCP serves). |
 | `data/` | Cached candles per symbol/timeframe (gitignored). |
 
 ## Data sources (personal use only, unofficial endpoints)
