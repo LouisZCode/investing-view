@@ -186,7 +186,7 @@ Point times are stored in **UTC**; the frontend adds/subtracts `TZ_SHIFT` on loa
 | `tip` | **hover text**: shown in a box while the mouse is over the drawing, gone when it leaves (multi-line, `\n`). Any drawing, either layer |
 | `group` | `agent:<key label>` on agent drawings (absent on the user's) |
 
-Text the engine draws itself: lines (`horizontal-line`, `trend-line`, `ray`, …) → `style.text` (label on the line, e.g. `"Avg 596.20"`, + `textColor`); shapes (`rectangle`, …) and text tools (`pin`, `note`, `text`, `comment`, `callout`, `price-note`, `signpost`) → `text`. A `pin` shows its `text` only when selected, so buy/sell details go into `tip`. Agents may send a partial `style`: the browser fills the rest from `defaultStyleFor(kind)` (without it the engine draws a colorless, invisible shape).
+Text the engine draws itself: lines (`horizontal-line`, `trend-line`, `ray`, …) → `style.text` (label on the line, e.g. `"Avg 596.20"`, + `textColor`); shapes (`rectangle`, …) and text tools (`pin`, `note`, `text`, `comment`, `callout`, `price-note`, `signpost`) → `text`. A `pin` is a **marker only** in this app: the engine's bubble on a selected pin is switched off (`setDefaultStyleOverride` → `fillBackground: false` for pins + `formatLabel` blanks the "Note"/"Add text" placeholder), and the editor shows only "Hover text" for pins. Buy/sell details go into `tip`. The hover box ends with "by agent: <key label>" for agent drawings. Agents may send a partial `style`: the browser fills the rest from `defaultStyleFor(kind)` (without it the engine draws a colorless, invisible shape).
 
 Example agent buy pin (the main use: every buy/sell with how it changed the exposure):
 ```json

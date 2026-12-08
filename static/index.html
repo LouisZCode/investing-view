@@ -376,7 +376,11 @@ document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel()
 // and `agent` (what his agents draw; tagged group "agent:<key label>", saved per drawing through /api/drawings/patch,
 // so an agent drawing meanwhile is never overwritten). Times are UTC on the server, local-shifted in the chart.
 const LCD = LightweightChartsDrawing;
-const drawings = new LCD.DrawingManager(chart, candles, { bars: () => bars, magnet: "off" });
+// pins are markers only: their text lives in the hover box (`tip`), so the engine's bubble on a selected pin
+// (dark box + faint "Note"/"Add text" placeholder) is switched off: no background, blank placeholder
+LCD.setDefaultStyleOverride(kind => kind === "pin" ? { fillBackground: false } : {});
+const drawings = new LCD.DrawingManager(chart, candles, { bars: () => bars, magnet: "off",
+  formatLabel: l => l.id === "caption" && l.kind === "pin" ? " " : undefined });
 const coords = LCD.makeCoords(chart, candles, () => bars);
 const shiftDrawings = (list, d) => list.map(x => ({ ...x, points: x.points.map(p => ({ ...p, time: p.time + d })) }));
 const isAgent = d => String(d.group ?? "").startsWith("agent:");
@@ -514,7 +518,7 @@ document.getElementById("cv").addEventListener("mousemove", e => {
   tipFrame = requestAnimationFrame(() => {
     const d = pointerDown || drawings.tool() || !editor.hidden ? null : drawingAt(e, true);
     if (!d) return void (tipBox.hidden = true);
-    tipBox.innerHTML = esc(d.tip) + (isAgent(d) ? `<small>${esc(d.group.slice(6))}</small>` : "");
+    tipBox.innerHTML = esc(d.tip) + (isAgent(d) ? `<small>by agent: ${esc(d.group.slice(6))}</small>` : "");
     tipBox.hidden = false;
     const box = document.getElementById("chart").getBoundingClientRect();
     const x = e.clientX - box.left, y = e.clientY - box.top;
@@ -536,8 +540,8 @@ function closeEditor() { editor.hidden = true; editingId = null; }
 function openEditor(d, x, y) {
   editingId = d.id; tipBox.hidden = true;
   const onStyle = labelOnStyle(d);
-  editor.innerHTML = `<h4>${esc(d.kind)}${isAgent(d) ? ` · ${esc(d.group.slice(6))}` : ""}<span title="close (Esc)">✕</span></h4>
-    <label>Label <small>on the chart</small></label><textarea data-f="label" rows="1">${esc((onStyle ? d.style?.text : d.text) ?? "")}</textarea>
+  editor.innerHTML = `<h4>${esc(d.kind)}${isAgent(d) ? ` · by agent: ${esc(d.group.slice(6))}` : ""}<span title="close (Esc)">✕</span></h4>
+    ${d.kind === "pin" ? "" : `<label>Label <small>on the chart</small></label><textarea data-f="label" rows="1">${esc((onStyle ? d.style?.text : d.text) ?? "")}</textarea>`}
     <label>Hover text <small>shown on mouse-over</small></label><textarea data-f="tip" rows="4">${esc(d.tip ?? "")}</textarea>`;
   editor.hidden = false;
   const box = document.getElementById("chart").getBoundingClientRect();
