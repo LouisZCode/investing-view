@@ -71,6 +71,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"username": user["username"]})
             if url.path == "/api/symbols":
                 return self._json(db.watchlist(user["id"]))
+            if url.path == "/api/search":                  # Yahoo search, marked when already on this user's list
+                mine = {s["yahoo"]: s["id"] for s in db.watchlist(user["id"])}
+                res = pool.search(q.get("q", "").strip()[:60]) if q.get("q", "").strip() else []
+                return self._json([dict(r, id=mine.get(r["yahoo"])) for r in res])
             if url.path == "/api/settings":
                 return self._json(db.get_settings(user["id"]))
             if url.path == "/api/drawings":
@@ -116,6 +120,11 @@ class Handler(SimpleHTTPRequestHandler):
             user = self._user()
             if not user:
                 return self._json({"error": "login required"}, 401)
+            if url.path == "/api/watchlist/add":          # body {"yahoo": "<ticker>"} -> the symbol definition
+                d = pool.symbol_from_yahoo(str((data or {}).get("yahoo", "")).strip())
+                db.add_to_watchlist(user["id"], d)
+                pool._quote_cache["t"] = 0                     # next /api/quotes includes the new symbol
+                return self._json(d)
             if url.path == "/api/settings":
                 if not isinstance(data, dict):
                     raise ValueError("settings must be a JSON object")

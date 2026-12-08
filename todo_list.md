@@ -8,13 +8,6 @@
 
 Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add · WL-002 remove · WL-003 drag to reorder · WL-004 several watchlists (optional) · DRAW-002 agent drawing layer + live refresh · MCP-001 MCP server · MCP-002 API keys in the app · SHARE-001 friends' access · SEC-001 change the generated password.
 
-## WL-001: Search a stock and add it to the watchlist ("+" button) (opened 2026-12-08, Luis)
-
-**Situation:** Today symbols can only be added by editing a local `watchlist.json` + `manage.py import`. Luis wants to search a stock in the app and add it, e.g. with a "+" button. Supersedes FEATURE-002.
-
-**Proposal-1:** "+" in the watchlist header opens a search box; Yahoo's keyless search endpoint (`query1.finance.yahoo.com/v1/finance/search?q=`) returns matches (ticker, name, exchange, type) → click one → `POST /api/watchlist` adds it at the end. The catalog entry is built automatically (`id` = short ticker, `name`, `group` from the type, `decimals` 2, FX 5). Already in the catalog → reused.
-**Proposal-2:** Same, plus German listings get the Tradegate `live` ISIN automatically (Tradegate search by ticker/ISIN) so they're real-time like SXR8.
-
 ## WL-002: Remove a symbol from the watchlist (opened 2026-12-08, Agent)
 
 **Situation:** Follows from WL-001: what is added must be removable.
@@ -258,4 +251,14 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 ## ACCT-001: Accounts: login + Luis's account + move his data into it (opened 2026-12-08, Luis)
 **Situation:** First step of ARCH-001: a real database and an account for Luis, so watchlist, look and drawings belong to a user, and agents can later get a key for that user.
 **→ Solution (solved 2026-12-08):** `db.py` (SQLite `data/iv.db`, stdlib: users with scrypt passwords, cookie sessions, API keys, shared symbol catalog, per-user watchlist/settings/drawings with a `layer` column for agents), `manage.py` (`user add/passwd/list/del`, `key add`, `import`), `static/login.html`, every `/api` route behind a session or `Authorization: Bearer` key, username + "log out" in the watchlist header. Account `luis` created; his 24 symbols (order kept) + settings imported (old files kept as backup, no longer read). Tested: redirect + 401 without login, wrong password, login/logout in the browser, two accounts fully separate (drawings, watchlist, quotes), API key auth, 0 console errors; test account deleted. Commit `9bc46c5`.
+
+## WL-001: Search a stock and add it to the watchlist ("+" button) (opened 2026-12-08, Luis)
+
+**Situation:** Today symbols can only be added by editing a local `watchlist.json` + `manage.py import`. Luis wants to search a stock in the app and add it, e.g. with a "+" button. Supersedes FEATURE-002.
+
+**Proposal-1:** "+" in the watchlist header opens a search box; Yahoo's keyless search endpoint (`query1.finance.yahoo.com/v1/finance/search?q=`) returns matches (ticker, name, exchange, type) → click one → `POST /api/watchlist` adds it at the end. The catalog entry is built automatically (`id` = short ticker, `name`, `group` from the type, `decimals` 2, FX 5). Already in the catalog → reused.
+**Proposal-2:** Same, plus German listings get the Tradegate `live` ISIN automatically (Tradegate search by ticker/ISIN) so they're real-time like SXR8.
+
+**Update 2026-12-08 (Luis):** "continue with the + button" → Proposal-1 built; also: move "log out"/profile to a small line at the bottom of the watchlist.
+**→ Solution (solved 2026-12-08):** "+" in the watchlist header opens a search box (Yahoo search, ↑/↓/Enter/click, Escape closes, "✓ in list" for symbols you have). Adding builds the catalog entry from Yahoo chart metadata (name, type, decimals from `priceHint`, clean id like `SAP.DE`→`SAP`), reuses existing entries, rejects tickers without a chart. Account line "Logged in as … · log out" at the bottom of the watchlist. Also fixed: the last symbol/timeframe weren't remembered (the localStorage line had slipped into a comment). Tested with a throwaway account: search, add (NVDA, SAP.DE, EURJPY=X), duplicate, bogus ticker, persists after reload, quotes appear at once, 0 console errors. Tradegate auto-ISIN (Proposal-2) not done. Commit: (this commit).
 

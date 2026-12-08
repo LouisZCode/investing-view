@@ -60,6 +60,45 @@ def symbol_by_id(sid):
     return db.symbol(sid)
 
 
+TYPES = {"EQUITY": "stock", "ETF": "etf", "INDEX": "index", "CURRENCY": "fx", "CRYPTOCURRENCY": "crypto",
+         "FUTURE": "future", "MUTUALFUND": "fund"}
+
+
+def search(q):
+    """Yahoo symbol search (keyless) -> [{yahoo, name, type, exchange}] for chartable types."""
+    url = "https://query1.finance.yahoo.com/v1/finance/search?" + urllib.parse.urlencode(
+        {"q": q, "quotesCount": 10, "newsCount": 0, "listsCount": 0})
+    out = []
+    for r in _get_json(url).get("quotes", []):
+        if r.get("quoteType") in TYPES and r.get("isYahooFinance") and r.get("symbol"):
+            out.append({"yahoo": r["symbol"], "name": " ".join((r.get("longname") or r.get("shortname") or "").split()),
+                        "type": TYPES[r["quoteType"]], "exchange": r.get("exchDisp") or r.get("exchange") or ""})
+    return out
+
+
+def symbol_from_yahoo(ticker):
+    """Catalog definition for a Yahoo ticker. Reuses an existing catalog entry (keeps e.g. a Tradegate `live`
+    source); otherwise builds one from the chart metadata (404 = unknown ticker -> ValueError)."""
+    known = db.symbol_by_yahoo(ticker)
+    if known:
+        return known
+    try:
+        meta = _yahoo_chart(ticker, "1d", "5d")["meta"]
+    except urllib.error.HTTPError as e:
+        raise ValueError(f"Yahoo has no chart for {ticker}") from e
+    t = meta.get("symbol") or ticker
+    full = re.sub(r"[^A-Z0-9.]", "", t.upper().replace("=X", "").replace("=F", ""))   # ^GDAXI->GDAXI, BTC-USD->BTCUSD
+    base = full.split(".")[0] or full                                                   # SAP.DE -> SAP (if free)
+    sid = next((c for c in (base, full) if c and not db.symbol(c)), None)
+    n = 2
+    while not sid:
+        sid = f"{full}{n}" if not db.symbol(f"{full}{n}") else None
+        n += 1
+    return {"id": sid, "name": " ".join((meta.get("longName") or meta.get("shortName") or t).split()),
+            "group": TYPES.get(meta.get("instrumentType"), "other"), "yahoo": t,
+            "decimals": max(2, int(meta.get("priceHint") or 2)), "exchange": meta.get("fullExchangeName") or ""}
+
+
 def _get_json(url, timeout=15):
     req = urllib.request.Request(url, headers=UA)
     with urllib.request.urlopen(req, timeout=timeout) as r:

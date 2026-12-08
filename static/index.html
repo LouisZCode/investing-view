@@ -63,10 +63,29 @@
   #elayer .ed.next::before { background:#0f0f0f; border:1px dashed #f7a600; }
   #elayer .ed:hover::before { filter:brightness(1.25); }
   #legend .e { color:#f7a600; }
-  #side { grid-column:2; grid-row:1 / 3; border-left:1px solid var(--line); background:var(--panel); overflow-y:auto; }
-  #side h3 { margin:0; padding:12px; font-size:13px; font-weight:600; border-bottom:1px solid var(--line); display:flex; align-items:baseline; }
-  #me { margin-left:auto; font-size:11px; font-weight:400; color:var(--dim); }
-  #me a { color:var(--dim); margin-left:6px; cursor:pointer; text-decoration:underline; }
+  #side { grid-column:2; grid-row:1 / 3; border-left:1px solid var(--line); background:var(--panel);
+          display:flex; flex-direction:column; overflow:hidden; }
+  #side h3 { margin:0; padding:8px 8px 8px 12px; font-size:13px; font-weight:600; border-bottom:1px solid var(--line);
+             display:flex; align-items:center; }
+  #add { margin-left:auto; width:24px; height:24px; border:0; border-radius:4px; background:none; color:var(--dim);
+         font-size:18px; line-height:1; cursor:pointer; }
+  #add:hover, #add.on { color:var(--text); background:#2a2e39; }
+  #search { border-bottom:1px solid var(--line); padding:8px; }
+  #search[hidden] { display:none; }
+  #q { width:100%; box-sizing:border-box; padding:6px 8px; background:#0f0f0f; color:var(--text); border:1px solid var(--accent);
+       border-radius:4px; font:inherit; outline:none; }
+  #results { margin-top:4px; max-height:320px; overflow-y:auto; }
+  #results .res { display:grid; grid-template-columns:auto 1fr auto; gap:8px; align-items:baseline; padding:6px; border-radius:4px; cursor:pointer; }
+  #results .res.on { background:#2a2e39; }
+  #results .res b { white-space:nowrap; }
+  #results .res span { color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #results .res small { color:var(--dim); font-size:10px; white-space:nowrap; }
+  #results .res.in small { color:var(--up); }
+  #results .msg { color:var(--dim); padding:6px; }
+  #wlwrap { flex:1; overflow-y:auto; }
+  #me { border-top:1px solid var(--line); padding:6px 12px; font-size:11px; color:var(--dim); display:flex; gap:6px; }
+  #me a { color:var(--dim); margin-left:auto; cursor:pointer; text-decoration:underline; }
+  #me a:hover { color:var(--text); }
   table { width:100%; border-collapse:collapse; }
   th { color:var(--dim); font-weight:400; text-align:right; padding:6px 10px; font-size:11px; position:sticky; top:0; background:var(--panel); }
   th:first-child, td:first-child { text-align:left; }
@@ -89,11 +108,16 @@
   </div>
   <div id="chart"><div id="legend"></div><div id="cv"></div><div id="pe"></div></div>
   <div id="side">
-    <h3>Watchlist<span id="me"></span></h3>
-    <table>
+    <h3>Watchlist<button id="add" title="add a symbol">+</button></h3>
+    <div id="search" hidden>
+      <input id="q" placeholder="Search: stock, ETF, index, crypto, FX…" autocomplete="off" spellcheck="false">
+      <div id="results"></div>
+    </div>
+    <div id="wlwrap"><table>
       <thead><tr><th>Symbol</th><th>Last</th><th>Chg%</th><th>Ext</th></tr></thead>
       <tbody id="wl"></tbody>
-    </table>
+    </table></div>
+    <div id="me"></div>
   </div>
 </div>
 
@@ -103,6 +127,7 @@
 const TFS = { "1m": 60, "1h": 3600, "1W": 604800, "1M": 2592000 };
 const TZ_SHIFT = -new Date().getTimezoneOffset() * 60;   // show times in local time (CET)
 const LWC = LightweightCharts;
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
 let symbols = [], quotes = {};
 let state = { id: localStorage.getItem("iv.sym") || "SPY", tf: localStorage.getItem("iv.tf") || "1h" };
@@ -478,7 +503,7 @@ setInterval(() => { renderPE(); renderE(); }, 500);   // rAF pauses in backgroun
 function renderWatchlist() {
   document.getElementById("wl").innerHTML = symbols.map(s => {
     const q = quotes[s.id] || {};
-    return `<tr class="row ${s.id === state.id ? "sel" : ""}" data-id="${s.id}" title="${s.name} · ${q.src || ""}">
+    return `<tr class="row ${s.id === state.id ? "sel" : ""}" data-id="${esc(s.id)}" title="${esc(s.name)} · ${q.src || ""}">
       <td><b>${s.id}</b>${q.src === "tradegate" ? '<span class="rt">RT</span>' : ""}</td>
       <td>${q.session ? `<span class="tag ${q.session}">${q.session}</span>` : ""}${fmt(q.last, s.decimals)}</td>
       <td class="${cls(q.chg)}">${pct(q.chg)}</td>
@@ -489,6 +514,59 @@ document.getElementById("wl").addEventListener("click", e => {
   const tr = e.target.closest("tr.row"); if (tr) select(tr.dataset.id, state.tf);
 });
 
+// ---------- add symbols (WL-001): "+" -> search box -> Yahoo search -> click / Enter adds to the end of the list
+const addBtn = document.getElementById("add"), searchBox = document.getElementById("search"),
+      qIn = document.getElementById("q"), resBox = document.getElementById("results");
+let results = [], resOn = 0, searchTimer, searchSeq = 0;
+function openSearch(open = searchBox.hidden) {
+  searchBox.hidden = !open; addBtn.classList.toggle("on", open);
+  if (open) { qIn.value = ""; results = []; resBox.innerHTML = ""; qIn.focus(); }
+}
+function renderResults(msg) {
+  if (msg) { resBox.innerHTML = `<div class="msg">${esc(msg)}</div>`; return; }
+  resBox.innerHTML = results.map((r, i) => `<div class="res ${i === resOn ? "on" : ""} ${r.id ? "in" : ""}" data-i="${i}"
+    title="${esc(r.yahoo)} · ${esc(r.name)}"><b>${esc(r.yahoo)}</b><span>${esc(r.name)}</span>
+    <small>${r.id ? "✓ in list" : `${esc(r.type)} · ${esc(r.exchange)}`}</small></div>`).join("");
+}
+async function pickResult(r) {
+  if (!r) return;
+  if (r.id) { openSearch(false); return select(r.id, state.tf); }   // already listed: just open it
+  renderResults(`adding ${r.yahoo}…`);
+  const res = await fetch("/api/watchlist/add", { method: "POST", body: JSON.stringify({ yahoo: r.yahoo }) });
+  const d = await res.json().catch(() => ({ error: "server error" }));
+  if (!res.ok) return renderResults(d.error || "could not add");
+  if (!sym(d.id)) symbols.push(d);
+  openSearch(false); renderWatchlist();
+  await select(d.id, state.tf);
+  pollQuotes();
+  document.querySelector(`#wl tr[data-id="${CSS.escape(d.id)}"]`)?.scrollIntoView({ block: "nearest" });
+}
+addBtn.onclick = () => openSearch();
+qIn.addEventListener("input", () => {
+  clearTimeout(searchTimer);
+  const q = qIn.value.trim();
+  if (!q) { results = []; return renderResults(); }
+  searchTimer = setTimeout(async () => {
+    const seq = ++searchSeq;
+    renderResults("searching…");
+    const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`).then(r => r.json()).catch(() => ({ error: "search failed" }));
+    if (seq !== searchSeq) return;                 // a newer search is running
+    if (r.error) return renderResults(r.error);
+    results = r; resOn = 0;
+    renderResults(results.length ? null : `nothing found for "${q}"`);
+  }, 250);
+});
+qIn.addEventListener("keydown", e => {
+  if (e.key === "Escape") { e.stopPropagation(); return openSearch(false); }
+  if (!results.length) return;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    resOn = (resOn + (e.key === "ArrowDown" ? 1 : results.length - 1)) % results.length; renderResults();
+  } else if (e.key === "Enter") pickResult(results[resOn]);
+});
+resBox.addEventListener("mousedown", e => { const el = e.target.closest(".res"); if (el) { e.preventDefault(); pickResult(results[+el.dataset.i]); } });
+resBox.addEventListener("mousemove", e => { const el = e.target.closest(".res"); if (el && +el.dataset.i !== resOn) { resOn = +el.dataset.i; renderResults(); } });
+
 // ---------- timeframe buttons
 document.getElementById("tfs").innerHTML = Object.keys(TFS).map(t => `<button data-tf="${t}">${t}</button>`).join("");
 document.getElementById("tfs").addEventListener("click", e => { if (e.target.dataset.tf) select(state.id, e.target.dataset.tf); });
@@ -497,7 +575,8 @@ document.getElementById("tfs").addEventListener("click", e => { if (e.target.dat
 async function select(id, tf) {
   const symbolChanged = id !== state.id || drawingsId === null;
   state = { id, tf };
-  if (symbolChanged) { loadDrawings(id); loadEPS(id); loadEarnings(id); }   // drawings + EPS belong to the symbol, not the timeframe localStorage.setItem("iv.sym", id); localStorage.setItem("iv.tf", tf);
+  if (symbolChanged) { loadDrawings(id); loadEPS(id); loadEarnings(id); }   // drawings + EPS belong to the symbol, not the timeframe
+  localStorage.setItem("iv.sym", id); localStorage.setItem("iv.tf", tf);
   const s = sym(id);
   document.getElementById("sym").textContent = id;
   document.getElementById("name").textContent = s.name;
@@ -575,7 +654,7 @@ async function logout() {
   if (!me.ok) return location.href = "/login.html";
   const meEl = document.getElementById("me"), out = document.createElement("a");
   out.textContent = "log out"; out.onclick = logout;
-  meEl.append((await me.json()).username, out);
+  meEl.append("Logged in as " + (await me.json()).username, out);
   mergeSettings(await fetch("/api/settings").then(r => r.json()).catch(() => ({})));
   applySettings();
   symbols = await fetch("/api/symbols").then(r => r.json());

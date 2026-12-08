@@ -24,8 +24,11 @@ Moving averages: **SMA 50 / SMA 200** (on by default) and **EMA 20 / EMA 50** (o
 
 No dependencies (Python stdlib + vendored TradingView Lightweight Charts v5.3.0, Apache 2.0).
 
-## Symbols (format)
-Adding symbols in the app is coming (WL-001). Until then: write them in a local `watchlist.json` (same format as `watchlist.example.json`, gitignored) and run `python3 manage.py import <name>`. It replaces that account's watchlist in this order and leaves its look and drawings alone. One entry per symbol:
+## Adding symbols
+Click **+** at the top of the watchlist, type a name or ticker (e.g. "nvidia", "SAP.DE", "bitcoin", "EURJPY"), pick a result with the mouse or ↑/↓ + Enter. It's added at the end and opens. Symbols already in your list show "✓ in list". Your username and "log out" sit at the bottom of the watchlist.
+
+## Symbol format (catalog / bulk import)
+A whole list can also be loaded from a local `watchlist.json` (same format as `watchlist.example.json`, gitignored) with `python3 manage.py import <name>`. It replaces that account's watchlist in this order and leaves its look and drawings alone. One entry per symbol:
 
 ```json
 {"id": "AAPL", "name": "Apple", "group": "us-stock", "yahoo": "AAPL", "decimals": 2}

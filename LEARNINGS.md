@@ -36,6 +36,10 @@
 - Nasdaq (`api.nasdaq.com`, browser UA + `Accept: application/json`, no key): `/api/analyst/<sym>/earnings-date` (next date, only when the vendor has it), `/api/company/<sym>/earnings-surprise` (reported **adjusted** EPS on the day + consensus + surprise %), `/api/calendar/earnings?date=YYYY-MM-DD` (all companies that day, pre/after market, EPS forecast).
 - A quarter appears only once its 10-Q/10-K is filed (weeks after the earnings call): on 2026-12-04 NVDA's latest SEC quarter still ended 2026-07-26.
 
+### 2026-12-08 — Yahoo search + metadata (WL-001)
+- `query1.finance.yahoo.com/v1/finance/search?q=…&quotesCount=10&newsCount=0` works keyless with the app's short UA. Fields: `symbol, longname, shortname, quoteType, exchDisp, isYahooFinance`. It can take several seconds.
+- Chart `meta` has everything to build a symbol: `longName` (None for futures → use `shortName`), `instrumentType`, `fullExchangeName`, `priceHint` (= decimals: EURJPY 4, stocks 2). An unknown ticker → HTTP 404.
+
 ### 2026-12-04 — Others checked
 - Binance (`api.binance.com/api/v3/klines`, `wss://stream.binance.com:9443/ws/<pair>@kline_1m`) and Coinbase (`api.exchange.coinbase.com/products/BTC-USD/candles`) work without keys. Binance has USDT pairs, not USD.
 - No free real-time VIX found. Alpaca (IEX only) / Finnhub free tiers = real-time US stocks with keys; Twelve Data streaming is paid.
@@ -60,6 +64,7 @@
 ## Dev & ops
 
 ### 2026-12-04
+- (2026-12-08) A scripted `str.replace` edit that appended code after a line ending in a `//` comment put `localStorage.setItem(...)` **inside the comment** → the last symbol/timeframe silently stopped being remembered. After automated edits, check the joined lines (`grep -n "// .*;  *[a-z]"`).
 - (2026-12-08) Python `sqlite3`: `with con:` only commits/rolls back, it does **not close** the connection. We open with `isolation_level=None` (autocommit) and wrap multi-statement writes in `BEGIN IMMEDIATE … COMMIT` (`db.tx`).
 - (2026-12-08) Playwright MCP fails with `ECONNREFUSED 127.0.0.1:9223` when Brave-Pi isn't running → `~/.pi/agent/playwright-brave/launch_brave.sh`, wait ~4 s.
 - (2026-12-08) `manage.py user add` without a terminal (agent shell) can't prompt → it prints a random password. That password then sits in the agent's chat log: the owner should change it with `manage.py user passwd`.

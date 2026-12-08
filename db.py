@@ -165,6 +165,21 @@ def symbol(sid):
         return json.loads(row["def"]) if row else None
 
 
+def symbol_by_yahoo(ticker):
+    with connect() as con:
+        row = con.execute("SELECT def FROM symbols WHERE json_extract(def, '$.yahoo') = ?", (ticker,)).fetchone()
+        return json.loads(row["def"]) if row else None
+
+
+def add_to_watchlist(uid, d):
+    """Append symbol `d` at the end of the user's list (catalog entry created if new). Already listed -> unchanged."""
+    with connect() as con, tx(con):
+        if not con.execute("SELECT 1 FROM symbols WHERE id = ?", (d["id"],)).fetchone():
+            upsert_symbol(d, con)
+        last = con.execute("SELECT MAX(pos) FROM watchlist WHERE user_id = ?", (uid,)).fetchone()[0]
+        con.execute("INSERT OR IGNORE INTO watchlist VALUES (?, ?, ?)", (uid, d["id"], (last if last is not None else -1) + 1))
+
+
 def watched_symbols():
     """Every symbol on at least one watchlist (what the quote poller + scheduler fetch)."""
     with connect() as con:
