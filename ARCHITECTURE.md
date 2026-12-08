@@ -192,7 +192,8 @@ Tested drawing recipes (2026-12-08, on PLTR in Luis's account, drawn as `agent:p
 | Recipe | Drawing |
 |---|---|
 | Buy / sell pin | `pin`, `style.color` red `#ef5350` = buy, blue `#2962ff` = sell; all text in `tip` |
-| Average price line | `horizontal-line`, `style: {color: "#2962ff", width: 2, text: "Avg 80.00", textColor: "#2962ff", showPriceLabels: true}` + `tip` |
+| Average price line | `horizontal-line`, `style: {color: "#2962ff", width: 2, text: "Avg 80.00", textColor: "#2962ff", showPriceLabels: true, horzLabelsAlign: "left"}` + `tip` |
+| Discount lines | `horizontal-line` per level at `high × (1 − p)`, high = the 2-year high (same as the risk zones; on PLTR = all-time high 212.94): **−10% red** `#ef5350`, **−25% and −50% green** `#26a69a`; same style as the average line, `text: "−10%"` (true minus sign), `tip` = "−10% from the high 212.94 (date)\n= 191.65". Labels **left** (`horzLabelsAlign: "left"`): centered labels sat on candles and the zones and were unreadable |
 | Risk zones (2-year range) | two `rectangle`s from the first bar of the window, `extendRight: true` (keep covering new bars): **red** `#ef5350` from the window's high down to the middle = expensive / riskier, **green** `#26a69a` from the middle down to the low = cheaper / less risky; `width: 0` (no border), `transparency: 85` (candles stay visible), no text. Middle = (high + low) / 2 of the daily highs/lows |
 
 Example agent buy pin (the main use: every buy/sell with how it changed the exposure):
