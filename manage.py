@@ -6,6 +6,7 @@
     python3 manage.py user list
     python3 manage.py user del <name>
     python3 manage.py key add <name> <label> create an API key for an agent (MCP-001); shown once
+    python3 manage.py history <name> [symbol] [n]   the last n changes (default 30): who, when, what
     python3 manage.py import <name>          watchlist.json -> <name>'s watchlist (replaces it, keeps the order);
                                              settings.json / drawings/ only where <name> has none yet (never overwrites)
 
@@ -85,6 +86,17 @@ def main(a):
         print(f"user {a[2]} deleted (watchlist, settings, drawings, keys, sessions)")
     elif a[:2] == ["key", "add"] and len(a) == 4:
         print(db.add_api_key(a[2], a[3]))
+    elif a[:1] == ["history"] and 2 <= len(a) <= 4:
+        sym = a[2] if len(a) > 2 and not a[2].isdigit() else None
+        n = int(a[-1]) if a[-1].isdigit() else 30
+        import time as _t
+        for e in reversed(db.history(db.user_id(a[1]), sym, n)):
+            d = e["details"] or {}
+            extra = (f"{d['from']} -> {d['to']}" if "from" in d else f"place {d['place']}" if "place" in d
+                     else "re-added" if d.get("readded")
+                     else (d.get("drawing") or d.get("after") or {}).get("kind", "") if e["action"].startswith("drawing") else "")
+            print(f"{_t.strftime('%Y-%m-%d %H:%M', _t.localtime(e['time']))}  {e['actor']:22} {e['via']:4} "
+                  f"{e['action']:17} {e['symbol'] or '':8} {extra}")
     elif a[:1] == ["import"] and len(a) == 2:
         import_files(a[1])
     else:

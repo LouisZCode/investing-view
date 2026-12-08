@@ -25,7 +25,9 @@ Moving averages: **SMA 50 / SMA 200** (on by default) and **EMA 20 / EMA 50** (o
 No dependencies (Python stdlib + vendored TradingView Lightweight Charts v5.3.0, Apache 2.0).
 
 ## Adding symbols
-Click **+** at the top of the watchlist, type a name or ticker (e.g. "nvidia", "SAP.DE", "bitcoin", "EURJPY"), pick a result with the mouse or ↑/↓ + Enter. It's added at the end and opens. Symbols already in your list show "✓ in list". **Reorder:** press on a row and drag it up or down (a blue line shows where it lands; Escape cancels). A plain click still opens the chart. **Remove:** hover a row and click the ✕ at its right; "Undo" appears at the bottom for 6 seconds. Your drawings on that symbol are kept and come back if you add it again. Your username and "log out" sit at the bottom of the watchlist.
+Click **+** at the top of the watchlist, type a name or ticker (e.g. "nvidia", "SAP.DE", "bitcoin", "EURJPY"), pick a result with the mouse or ↑/↓ + Enter. It's added at the end and opens. Symbols already in your list show "✓ in list". **Reorder:** press on a row and drag it up or down (a blue line shows where it lands; Escape cancels). A plain click still opens the chart. **Remove:** hover a row and click the ✕ at its right; "Undo" appears at the bottom for 6 seconds. Your drawings on that symbol are kept and come back if you add it again.
+
+**History:** every change (add, remove, move, drawings) is recorded with the date and **who** did it: you in the browser, or an AI agent through its key. See it with `python3 manage.py history <name>` (add a symbol to filter, e.g. `… history luis NVDA`). Removed symbols are only hidden, never deleted; a drawing you delete is kept in the history and can be restored. Your username and "log out" sit at the bottom of the watchlist.
 
 ## Symbol format (catalog / bulk import)
 A whole list can also be loaded from a local `watchlist.json` (same format as `watchlist.example.json`, gitignored) with `python3 manage.py import <name>`. It replaces that account's watchlist in this order and leaves its look and drawings alone. One entry per symbol:

@@ -65,6 +65,7 @@
 
 ### 2026-12-04
 - (2026-12-08) A scripted `str.replace` edit that appended code after a line ending in a `//` comment put `localStorage.setItem(...)` **inside the comment** → the last symbol/timeframe silently stopped being remembered. After automated edits, check the joined lines (`grep -n "// .*;  *[a-z]"`).
+- (2026-12-08) SQLite `ALTER TABLE … ADD COLUMN` on a live table is fine (default fills old rows), but every positional `INSERT … VALUES (?, ?, ?)` then breaks with "table has N columns". Always name the columns in INSERTs.
 - (2026-12-08) Python `sqlite3`: `with con:` only commits/rolls back, it does **not close** the connection. We open with `isolation_level=None` (autocommit) and wrap multi-statement writes in `BEGIN IMMEDIATE … COMMIT` (`db.tx`).
 - (2026-12-08) Playwright MCP fails with `ECONNREFUSED 127.0.0.1:9223` when Brave-Pi isn't running → `~/.pi/agent/playwright-brave/launch_brave.sh`, wait ~4 s.
 - (2026-12-08) `manage.py user add` without a terminal (agent shell) can't prompt → it prints a random password. That password then sits in the agent's chat log: the owner should change it with `manage.py user passwd`.

@@ -93,9 +93,13 @@ flowchart LR
 | GET | `/api/me` | `{username}` | |
 | GET | `/api/symbols` | this user's watchlist (symbol definitions, in order) | |
 | GET | `/api/search?q=<text>` | `[{yahoo, name, type, exchange, id}]` | Yahoo search (keyless), chartable types only; `id` set = already on this user's list |
-| POST | `/api/watchlist/remove` | `{ok:true}` | body `{id}`; deletes the `watchlist` row only (drawings + catalog entry stay, so re-adding restores the drawings); not listed → 400 |
+| POST | `/api/watchlist/remove` | `{ok:true}` | body `{id}`; sets `status = removed` (hidden; row, drawings and catalog entry stay, re-adding reactivates it); not active → 400 |
+| GET | `/api/watchlist/removed` | hidden symbols (definitions) | for a later "show removed" view |
+| GET | `/api/history?id=&limit=` | `[{time, actor, via, action, symbol, details}]` newest first | `id` optional (one symbol), `limit` ≤ 500 (default 100) |
 | POST | `/api/watchlist/move` | the new id order | body `{id, before}` (`before` = id or `null` = end); only that row's `pos` changes (midpoint of its new neighbours); renumbered 0,1,2… when the gap gets < 1e-6 |
-| POST | `/api/watchlist/add` | the symbol definition | body `{yahoo}`; reuses the catalog entry if that Yahoo ticker exists (keeps `live`), else builds one from Yahoo chart metadata (404 → 400 "Yahoo has no chart"); appended at the end; already listed = no change |
+| POST | `/api/watchlist/add` | the symbol definition | body `{yahoo}`; reuses the catalog entry if that Yahoo ticker exists (keeps `live`), else builds one from Yahoo chart metadata (404 → 400 "Yahoo has no chart"); appended at the end; a removed row is reactivated; already active = no change |
+
+Every write route (add, remove, move, drawings) logs to `events` with the caller's actor/via.
 | GET | `/api/candles?id=<id>&tf=<1m\|1h\|1W\|1M>` | `{id, tf, source, ticker, tz, fetched, bars[]}` | always a fresh Yahoo fetch; also written to `data/` |
 | GET | `/api/quotes` | array of quotes, one per symbol on **this user's** list | shared fetch of all watched symbols (8 parallel), **cached 10 s** |
 | GET | `/api/settings` | this user's settings or `{}` | |
@@ -116,9 +120,15 @@ Candles / fundamentals / earnings accept any symbol in the shared catalog (not o
 | `sessions` | sha256(cookie token) | `user_id`, `expires` (30 days); cleaned on each login |
 | `api_keys` | sha256(key) | `user_id`, `name`, `last_used`; key shown once at creation (`iv_…`) |
 | `symbols` | `id` | `def` = the symbol definition JSON below (shared catalog) |
-| `watchlist` | (`user_id`, `symbol_id`) | `pos` (REAL, display order; REAL so drag-reorder can insert between two rows) |
+| `watchlist` | (`user_id`, `symbol_id`) | `pos` (REAL, display order; REAL so drag-reorder can insert between two rows), `status` (`active` \| `removed`: rows are **never deleted**, removed = hidden), `added_at`/`added_by`, `removed_at`/`removed_by` (actor) |
 | `settings` | `user_id` | `data` = settings JSON |
 | `drawings` | (`user_id`, `symbol_id`, `layer`) | `data` = the plugin array; `layer` = `user` (browser) or `agent` (reserved for MCP-001, so agent and user never overwrite each other) |
+| `events` | `id` (autoincrement) | **append-only history** (HIST-001): `time`, `user_id`, `actor` (`user` \| `agent:<key label>`), `via` (`web` \| `api` \| `mcp` \| `cli`), `action` (`watchlist.add/remove/move/import`, `drawing.add/edit/delete`), `symbol`, `details` JSON (positions; full drawing for add/delete, before+after for edit). Never UPDATEd or DELETEd (only cascades when a whole user is deleted) |
+
+**Who did it:** `server._user()` attaches `who = {actor, via}`: browser cookie → `user`/`web`; API key → `agent:<key label>`/`api` (MCP will log `mcp`); `manage.py` → `user`/`cli`. Every write in `db.py` takes `who` and logs one event in the same transaction.
+**Perpetual drawings:** removing a symbol only flips its status; its drawings (both layers) stay and reappear when it is re-added. A drawing deleted by hand survives as a full copy in its `drawing.delete` event.
+**Migrations:** new columns go into `db.MIGRATIONS` (checked with `PRAGMA table_info`, added with `ALTER TABLE … ADD COLUMN` on every start). Always name columns in `INSERT`s.
+
 WAL mode (browser + scheduler + agents read while one writes). Passwords/tokens/keys are never stored in clear text.
 
 ### Symbol definition (`symbols.def`, also the format of `watchlist.example.json`)
@@ -283,8 +293,9 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 
 - First time: `python3 manage.py user add <name>` (asks for a password). Moving from the old files: `python3 manage.py import <name>`.
 - Start: `python3 server.py` (port via `PORT=…`). Logs to stdout.
+- History: `python3 manage.py history <name> [symbol] [n]` (who / when / what, oldest first).
 - Accounts: `python3 manage.py user list | passwd <name> | del <name>`; agent key: `python3 manage.py key add <name> <label>`.
-- Backup: copy `data/iv.db` (all accounts + drawings) while the server is stopped, or `sqlite3 data/iv.db ".backup x.db"`.
+- Backup: copy `data/iv.db` **+ `-wal` + `-shm`** together while the server is stopped, or `sqlite3 data/iv.db ".backup x.db"` / Python `con.backup()` (one consistent file). Before schema changes a copy goes to `data/iv.db.bak-<date>-before-<item>`.
 - Restart: `kill $(lsof -ti :8765)` then start again (`pkill -f` misses Homebrew Python, see LEARNINGS).
 - Reset a user's look: `sqlite3 data/iv.db "DELETE FROM settings WHERE user_id=…"`.
 - Smoke test data layer: `python3 pool.py`.
@@ -349,7 +360,7 @@ One tool layer (`mcp_tools.py`), called in-process by the `/mcp` route: same fun
 - Key `iv_…` (shown once) → `sha256` → `api_keys` row → **user**. Every tool runs with that `user_id`; there is no parameter to name another user.
 - The key's label (e.g. `finance-agent`) becomes the drawing owner tag `group: "agent:finance-agent"`, so several agents of one user stay apart.
 - Never reachable through tools: passwords, keys, settings/colors, other users, editing or deleting the **user's** drawings.
-- Each call is logged in the server log: `[mcp] luis finance-agent add_to_watchlist SAP.DE ok`.
+- Each change is already written to `events` with `actor = agent:<key label>` ✅; the MCP will pass `via = mcp`. Each call also goes to the server log: `[mcp] luis finance-agent add_to_watchlist SAP.DE ok`.
 
 ### 11.5 Tool → backend mapping
 | Tool | Backend (✅ exists / new) | Notes |
@@ -357,7 +368,8 @@ One tool layer (`mcp_tools.py`), called in-process by the `/mcp` route: same fun
 | `list_watchlist` | `db.watchlist` ✅ + `pool.fetch_all_quotes` ✅ | merged: symbol + last / chg / ext |
 | `search_symbols` | `pool.search` ✅ | marks "in list" like `/api/search` |
 | `add_to_watchlist` | `pool.symbol_from_yahoo` ✅ + `db.add_to_watchlist` ✅ (+ `before` → `db.move_in_watchlist` ✅) | |
-| `remove_from_watchlist` | `db.remove_from_watchlist` ✅ | deletes the `watchlist` row only; drawings stay |
+| `remove_from_watchlist` | `db.remove_from_watchlist` ✅ | status → `removed` (hidden); drawings stay |
+| `get_history` (new idea) | `db.history` ✅ | what changed, when, by whom (user or which agent) |
 | `move_in_watchlist` | `db.move_in_watchlist` ✅ | |
 | `get_quote` | `pool.fetch_quote` ✅ | any catalog symbol; a ticker not in the catalog is added to the catalog (not the list) first |
 | `get_candles` | `pool.fetch_candles` ✅ | `limit` (default 300) cuts from the end; adds ISO dates for the LLM |
@@ -392,3 +404,4 @@ Tool errors return MCP `isError: true` with one plain sentence the LLM can act o
 | 2026-12-08 | Drag to reorder (WL-003) | `ef4b253` | mouse drag with drop line + `/api/watchlist/move` (`db.move_in_watchlist`, REAL `pos` midpoints) |
 | 2026-12-08 | MCP architecture (design) | `cf814e2` | §11 written: elements + status, `/mcp` + stdio bridge on one tool layer, key → user scope, tool → backend mapping, agent drawing layer with `locked` + `group`, live refresh. Nothing built |
 | 2026-12-08 | Remove symbols (WL-002) | `91d10c9` | ✕ on hover + 6 s Undo; `/api/watchlist/remove` (`db.remove_from_watchlist`, drawings kept) |
+| 2026-12-08 | Status + history (HIST-001) | (this commit) | `watchlist.status` soft delete + added/removed at/by; append-only `events` (actor/via/action/details) for watchlist + drawing changes; `who` from session/API key/CLI; `/api/history`, `/api/watchlist/removed`, `manage.py history`; additive `MIGRATIONS` |

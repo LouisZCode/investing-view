@@ -47,11 +47,14 @@ class Handler(SimpleHTTPRequestHandler):
         return c[COOKIE].value if COOKIE in c else None
 
     def _user(self):
-        """Logged-in browser (cookie) or agent (API key) -> {"id", "username"} or None."""
+        """Logged-in browser (cookie) or agent (API key) -> {"id", "username", "who"} or None.
+        who = {"actor", "via"} is written into the history (`events`) with every change."""
         auth = self.headers.get("Authorization", "")
         if auth.startswith("Bearer "):
-            return db.key_user(auth[7:].strip())
-        return db.session_user(self._token())
+            u = db.key_user(auth[7:].strip())
+            return u and dict(u, who={"actor": f"agent:{u['key_name']}", "via": "api"})
+        u = db.session_user(self._token())
+        return u and dict(u, who={"actor": "user", "via": "web"})
 
     def _redirect(self, to):
         self.send_response(302)
@@ -71,6 +74,10 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"username": user["username"]})
             if url.path == "/api/symbols":
                 return self._json(db.watchlist(user["id"]))
+            if url.path == "/api/history":                 # newest first; ?id= for one symbol, ?limit= (max 500)
+                return self._json(db.history(user["id"], q.get("id") or None, min(int(q.get("limit", 100)), 500)))
+            if url.path == "/api/watchlist/removed":       # hidden (removed) symbols, for a later "show removed" view
+                return self._json(db.watchlist(user["id"], "removed"))
             if url.path == "/api/search":                  # Yahoo search, marked when already on this user's list
                 mine = {s["yahoo"]: s["id"] for s in db.watchlist(user["id"])}
                 res = pool.search(q.get("q", "").strip()[:60]) if q.get("q", "").strip() else []
@@ -122,14 +129,14 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": "login required"}, 401)
             if url.path == "/api/watchlist/add":          # body {"yahoo": "<ticker>"} -> the symbol definition
                 d = pool.symbol_from_yahoo(str((data or {}).get("yahoo", "")).strip())
-                db.add_to_watchlist(user["id"], d)
+                db.add_to_watchlist(user["id"], d, user["who"])
                 pool._quote_cache["t"] = 0                     # next /api/quotes includes the new symbol
                 return self._json(d)
             if url.path == "/api/watchlist/remove":       # body {"id": "<sid>"}; drawings are kept
-                db.remove_from_watchlist(user["id"], str(data.get("id", "")))
+                db.remove_from_watchlist(user["id"], str(data.get("id", "")), user["who"])
                 return self._json({"ok": True})
             if url.path == "/api/watchlist/move":         # body {"id": "<sid>", "before": "<sid>" | null (= end)}
-                return self._json(db.move_in_watchlist(user["id"], str(data.get("id", "")), data.get("before")))
+                return self._json(db.move_in_watchlist(user["id"], str(data.get("id", "")), data.get("before"), user["who"]))
             if url.path == "/api/settings":
                 if not isinstance(data, dict):
                     raise ValueError("settings must be a JSON object")
@@ -137,7 +144,7 @@ class Handler(SimpleHTTPRequestHandler):
             elif url.path == "/api/drawings":
                 if not isinstance(data, list):
                     raise ValueError("drawings must be a JSON array")
-                db.put_drawings(user["id"], known_symbol(q.get("id", "")), data)
+                db.put_drawings(user["id"], known_symbol(q.get("id", "")), data, who=user["who"])
             else:
                 return self._json({"error": "not found"}, 404)
             return self._json({"ok": True})
