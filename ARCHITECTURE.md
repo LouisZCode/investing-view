@@ -391,4 +391,4 @@ Tool errors return MCP `isError: true` with one plain sentence the LLM can act o
 | 2026-12-08 | Add symbols (WL-001) | `aef01cb` | "+" search box → `/api/search` (Yahoo) → `/api/watchlist/add` (catalog entry from chart meta); account line moved to the bottom of the watchlist; fix: last symbol/timeframe remembered again |
 | 2026-12-08 | Drag to reorder (WL-003) | `ef4b253` | mouse drag with drop line + `/api/watchlist/move` (`db.move_in_watchlist`, REAL `pos` midpoints) |
 | 2026-12-08 | MCP architecture (design) | `cf814e2` | §11 written: elements + status, `/mcp` + stdio bridge on one tool layer, key → user scope, tool → backend mapping, agent drawing layer with `locked` + `group`, live refresh. Nothing built |
-| 2026-12-08 | Remove symbols (WL-002) | (this commit) | ✕ on hover + 6 s Undo; `/api/watchlist/remove` (`db.remove_from_watchlist`, drawings kept) |
+| 2026-12-08 | Remove symbols (WL-002) | `91d10c9` | ✕ on hover + 6 s Undo; `/api/watchlist/remove` (`db.remove_from_watchlist`, drawings kept) |
