@@ -364,3 +364,8 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 
 **Update 2026-12-08 (Luis):** (1) the average line's label should sit in the middle of the 2-year window (~1 year ago), not at the edge. Done: the average is now a `trend-line` from the window start to today, extended both ways, label centered on that stretch (moves with the chart); its axis price box is off (a trend line shows one per end point = two "80.00"; the number is in the label). (2) All recipe details must reach the LLMs through the MCP as guidelines so they align the lines automatically → written to `docs/drawing-recipes.md` (single source); MCP-001 plan: serve it as `instructions` + `get_drawing_guide`, plus recipe tools that compute the layout server-side.
 
+## UI-002: Symbol switch flickers (opened + solved 2026-12-08, Luis)
+**Situation:** clicking a ticker showed the new symbol's drawings briefly on the old chart, then everything re-arranged once the candles arrived. Cause: `select()` drew each part (drawings, P/E, E diamonds, live price) as soon as it loaded; drawings (local DB) arrive before candles (Yahoo).
+**Proposal-1 ⭐ (chosen):** load all in parallel, swap in one step. **Proposal-2:** + in-memory chart cache. **Proposal-3:** blank first.
+**Solution:** (this commit) `select()` fetches candles + drawings + earnings + EPS in parallel and swaps everything in one synchronous step; `state` (shown) vs `want` (clicked). Tested frame by frame: PLTR→NVDA shows only two states (old until 259 ms, then new complete); fast double click ends on the last click; timeframe switch keeps the drawings. Also: Luis's NVDA risk zones + discount lines were drawn by a real pi agent through the MCP (`[mcp] luis pi draw_risk_zones ok`).
+

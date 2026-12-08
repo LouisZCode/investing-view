@@ -159,6 +159,9 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "
 
 let symbols = [], quotes = {};
 let state = { id: localStorage.getItem("iv.sym") || "SPY", tf: localStorage.getItem("iv.tf") || "1h" };
+// state = what the chart SHOWS; want = what was last clicked (loading). select() swaps state only when everything
+// for `want` has arrived, so drawings / P/E / E diamonds / live price never land on the previous symbol's candles.
+let want = { ...state };
 let lastBar = null, bars = [];
 
 // moving averages: short + long term per type
@@ -406,14 +409,15 @@ function takeAgent(id, res) {                    // server answer -> snap + mana
   placeAgent(agentList());
   if (cfg.agentDrawings) drawings.drawings().filter(isAgent).forEach(d => agent.snap.set(d.id, JSON.stringify(d)));  // engine's copy
 }
-async function loadDrawings(id) {
-  drawingsId = null; agent = { id: null, snap: new Map(), rev: 0 }; closeEditor(); drawings.clear();
+function fetchDrawings(id) {                     // -> [user layer, {drawings, rev} of the agent layer]
   const q = encodeURIComponent(id);
-  const [mine, theirs] = await Promise.all([
+  return Promise.all([
     fetch(`/api/drawings?id=${q}`).then(r => r.json()).catch(() => []),
     fetch(`/api/drawings?id=${q}&layer=agent`).then(r => r.json()).catch(() => ({})),
   ]);
-  if (state.id !== id) return;                   // user already switched again
+}
+function applyDrawings(id, [mine, theirs]) {     // synchronous: called inside select()'s one-step swap
+  drawingsId = null; agent = { id: null, snap: new Map(), rev: 0 }; closeEditor(); drawings.clear();
   drawingsLoading = true;
   drawings.importJSON(shiftDrawings(Array.isArray(mine) ? mine : [], TZ_SHIFT));
   drawingsLoading = false;
@@ -581,12 +585,8 @@ window.iv = { chart, candles, drawings };        // dev handle for the browser c
 const peCol = document.getElementById("pe");
 const PE_STEPS = [1, 5, 10, 25, 50, 100, 250, 500, 1000];   // multiples of 5 (1 only when zoomed in close)
 let eps = null, epsInfo = null, peCrossY = null, peKey = "";
-async function loadEPS(id) {
-  eps = null; epsInfo = { reason: "loading…" };
-  const r = await fetch(`/api/fundamentals?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => ({ reason: "P/E data unavailable" }));
-  if (state.id !== id) return;
-  epsInfo = r; eps = r.eps > 0 ? r.eps : null;
-}
+const fetchEPS = id => fetch(`/api/fundamentals?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => ({ reason: "P/E data unavailable" }));
+function applyEPS(r) { epsInfo = r; eps = r?.eps > 0 ? r.eps : null; }
 chart.subscribeCrosshairMove(p => { peCrossY = p.point ? p.point.y : null; });
 // "2026-07-26" -> "Jul 26 '26" (or "Jul '26" with "month"); dates are calendar days, shown as-is
 const fmtDay = (iso, mode) => {
@@ -636,12 +636,7 @@ const eLayer = document.createElement("div");
 eLayer.id = "elayer";
 document.getElementById("cv").appendChild(eLayer);
 const dayTs = iso => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 1000;   // local midnight in chart time
-async function loadEarnings(id) {
-  earnings = null; setEarningsMarkers(); renderNextHeader();
-  const r = await fetch(`/api/earnings?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => null);
-  if (state.id !== id) return;
-  earnings = r; setEarningsMarkers(); renderNextHeader();
-}
+const fetchEarnings = id => fetch(`/api/earnings?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => null);
 function barAtOrBefore(ts) {                      // index of the last bar starting at or before ts
   let lo = 0, hi = bars.length - 1, ans = -1;
   while (lo <= hi) { const mid = (lo + hi) >> 1; if (bars[mid].time <= ts) { ans = mid; lo = mid + 1; } else hi = mid - 1; }
@@ -712,7 +707,7 @@ function renderWatchlist() {
   if (drag?.on) return;                           // don't rebuild the rows under a drag (quotes poll every 10 s)
   document.getElementById("wl").innerHTML = symbols.map(s => {
     const q = quotes[s.id] || {};
-    return `<tr class="row ${s.id === state.id ? "sel" : ""}" data-id="${esc(s.id)}" title="${esc(s.name)} · ${q.src || ""}">
+    return `<tr class="row ${s.id === want.id ? "sel" : ""}" data-id="${esc(s.id)}" title="${esc(s.name)} · ${q.src || ""}">
       <td><b>${s.id}</b>${q.src === "tradegate" ? '<span class="rt">RT</span>' : ""}</td>
       <td>${q.session ? `<span class="tag ${q.session}">${q.session}</span>` : ""}${fmt(q.last, s.decimals)}</td>
       <td class="${cls(q.chg)}">${pct(q.chg)}</td>
@@ -723,7 +718,7 @@ document.getElementById("wl").addEventListener("click", e => {
   if (justDragged) return;                        // the mouseup of a drag is not a click
   const del = e.target.closest(".del");
   if (del) return removeSymbol(del.closest("tr.row").dataset.id);
-  const tr = e.target.closest("tr.row"); if (tr) select(tr.dataset.id, state.tf);
+  const tr = e.target.closest("tr.row"); if (tr) select(tr.dataset.id, want.tf);
 });
 
 // ---------- reorder (WL-003): press on a row and move > 5 px = drag; less = a normal click (opens the chart)
@@ -854,29 +849,40 @@ resBox.addEventListener("mousemove", e => { const el = e.target.closest(".res");
 
 // ---------- timeframe buttons
 document.getElementById("tfs").innerHTML = Object.keys(TFS).map(t => `<button data-tf="${t}">${t}</button>`).join("");
-document.getElementById("tfs").addEventListener("click", e => { if (e.target.dataset.tf) select(state.id, e.target.dataset.tf); });
+document.getElementById("tfs").addEventListener("click", e => { if (e.target.dataset.tf) select(want.id, e.target.dataset.tf); });
 
 // ---------- load a symbol
 async function select(id, tf) {
   const symbolChanged = id !== state.id || drawingsId === null;
-  state = { id, tf };
-  if (symbolChanged) { loadDrawings(id); loadEPS(id); loadEarnings(id); }   // drawings + EPS belong to the symbol, not the timeframe
+  want = { id, tf };
   localStorage.setItem("iv.sym", id); localStorage.setItem("iv.tf", tf);
+  document.querySelectorAll("#tfs button").forEach(b => b.classList.toggle("on", b.dataset.tf === tf));
+  renderWatchlist();                              // the clicked row lights up at once; the chart waits
+  status(`loading ${id} ${tf}…`);
+  // everything in parallel; the screen keeps the previous chart until all of it is here
+  const pEps = symbolChanged ? fetchEPS(id) : null;
+  const [res, dr, er] = await Promise.all([fetchCandles(id, tf), symbolChanged ? fetchDrawings(id) : null,
+                                           symbolChanged ? fetchEarnings(id) : null]);
+  if (want.id !== id || want.tf !== tf) return;   // clicked something else meanwhile
+  // ---- one synchronous swap = one repaint: header, scale, candles, MAs, E diamonds, drawings
+  state = { id, tf };
   const s = sym(id);
   document.getElementById("sym").textContent = id;
   document.getElementById("name").textContent = s.name;
-  document.querySelectorAll("#tfs button").forEach(b => b.classList.toggle("on", b.dataset.tf === tf));
-  renderWatchlist();
-  status(`loading ${id} ${tf}…`);
   candles.applyOptions({ priceFormat: { type: "price", precision: s.decimals, minMove: 10 ** -s.decimals } });
-  await loadCandles(true);
+  if (symbolChanged) { earnings = er; applyEPS({ reason: "loading…" }); renderNextHeader(); }
+  applyCandles(res, true);
+  if (symbolChanged) applyDrawings(id, dr);
+  if (symbolChanged) {                            // P/E has its own column: filled in when it arrives, nothing moves
+    const r = await pEps;
+    if (state.id === id) applyEPS(r);
+  }
 }
 
+const fetchCandles = (id, tf) => fetch(`/api/candles?id=${encodeURIComponent(id)}&tf=${tf}`).then(r => r.json()).catch(e => ({ error: e.message }));
 // fit=true: jump to the latest bars (symbol/timeframe switch); false: silent refresh, keep the view
-async function loadCandles(fit) {
-  const { id, tf } = state;
-  const res = await fetch(`/api/candles?id=${id}&tf=${tf}`).then(r => r.json());
-  if (res.error || state.id !== id || state.tf !== tf) { if (res.error) status("error: " + res.error); return; }
+function applyCandles(res, fit) {
+  if (res.error) { status("error: " + res.error); bars = []; lastBar = null; candles.setData([]); volume.setData([]); setMAs(); setEarningsMarkers(); return; }
   bars = res.bars.map(b => ({ ...b, time: b.time + TZ_SHIFT }));
   shading.set(bars);
   candles.setData(bars);
@@ -888,6 +894,13 @@ async function loadCandles(fit) {
   const ext = bars.some(b => b.s) ? " · pre/post shaded" : "";
   status(`${bars.length} bars · ${res.source} ${res.ticker}${ext}`);
   applyLive();
+}
+async function loadCandles(fit) {                 // periodic refresh of what is shown
+  const { id, tf } = state;
+  const res = await fetchCandles(id, tf);
+  if (state.id !== id || state.tf !== tf || want.id !== id || want.tf !== tf) return;
+  if (res.error) return status("error: " + res.error);
+  applyCandles(res, fit);
 }
 
 // ---------- live: push latest quote into the last candle

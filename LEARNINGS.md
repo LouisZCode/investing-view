@@ -103,3 +103,7 @@
 - `nohup python3 server.py > log` buffers `print` → the log looks empty; start with `python3 -u` to see `[mcp]` lines live.
 - Testing with a real agent: put a TEMP entry with the throwaway account's key (`!echo Bearer $(cat /tmp/…key)`) into `~/.pi/agent/mcp.json`, run `pi -p --no-session "…"` from `/tmp`, then restore the backup of `mcp.json`.
 
+## 2026-12-08: switching symbols
+- **Data of the next symbol must never touch the chart of the current one.** Drawings come from SQLite (~20 ms), candles from Yahoo (0.3–1.5 s): drawing them on arrival placed NVDA's lines on PLTR's price scale for a moment, then everything jumped. Same for the P/E column and the live price (`applyLive` pushed the new quote into the old last bar). Fix: fetch in parallel, swap in one synchronous block; keep "shown" (`state`) apart from "clicked" (`want`).
+- Verify such fixes by sampling every animation frame during the switch (header, last close, a drawing's price): the fixed version shows exactly two states, old and new.
+
