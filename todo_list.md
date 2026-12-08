@@ -354,3 +354,5 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 
 **Update 2026-12-08 (Luis):** "perfect". Last recipe: **discount lines** from the highest price: red −10%, green −25%, green −50%, like the average line but with their own text/colors. Drawn on PLTR from the high 212.94 (2-year high = all-time high): 191.65 / 159.70 / 106.47. All line labels moved to the left edge (centered ones sat on candles/zones). These are fixed agent-drawn lines; DRAW-003 (lines Luis drags himself with a live %) stays open.
 
+**Update 2026-12-08 (Luis):** discount lines should show only the %: no colored price box on the axis, % label on the right of the line. Done (`showPriceLabels: false`, `horzLabelsAlign: "right"`); the average line unchanged.
+
