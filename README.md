@@ -26,6 +26,8 @@ Moving averages: **SMA 50 / SMA 200** (on by default) and **EMA 20 / EMA 50** (o
 
 **Price line:** the dotted current-price line has its own color: click a candle → "Price line" (or "auto" = the candle's up/down color).
 
+**Live price:** the stock on the chart updates every second (while the tab is visible); the rest of the watchlist every 10 s. VIX (~15 min) and WTI (~10 min) are delayed by Yahoo itself.
+
 **Zoom stays:** switching to another symbol keeps your zoom: looking at the latest candles → the same number of candles; scrolled back in time → the same dates. Changing the timeframe jumps to the latest candles.
 
 **Fit:** the **Fit** button in the top bar fits the price scale to the candles you see (10% space above, 8% below; the moving averages don't stretch it), like TradingView's "Auto (fits data to screen)". Click again for the previous view (more space, MAs included). Your choice is saved. Dragged the price axis by hand? Switching symbol or timeframe fits it again (or double-click the price axis).

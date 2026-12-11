@@ -56,6 +56,7 @@ The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs a
 | 2026-12-08 | MCP v1 = local only, `POST /mcp` inside `server.py` (streamable HTTP, JSON answers, hand-written JSON-RPC, no SDK), registered in pi by URL; agent key kept in the macOS Keychain and read by the `!command` header; v1 tools = guide + watchlist + candles + the 4 recipes + list/clear | Luis: "something simple that first runs locally and I can test"; same pattern as TubeText (one `/mcp` URL, few tools, one-paste test prompt); keys never in files |
 | 2026-12-08 | MCP v2: watchlist editing, daily prices, batch pins, delete by id, structured answers, short instructions; **pin hover = only the agent's text** (option A) | Luis's first real agent session: 25 direct API calls for the watchlist, 39 pin calls, unwanted "BUY · date @ price" header; Luis chose P2 (all) + A |
 | 2026-12-11 | Port **8790** instead of 8765 | jobapply also uses 8765; both projects must run side by side; moving Investing View touches only this repo |
+| 2026-12-11 | Fast lane: the chart's symbol polls every **1 s** (watchlist stays 10 s), 429 → 5 min pause | Luis wants to see the price move like on TradingView; Yahoo changes ~every 2 s; only one symbol fast keeps the load gentle (law 4). If it breaks: go to 2 s |
 
 ## Manager & Context Masters organization (installed 2026-12-04)
 

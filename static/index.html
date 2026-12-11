@@ -986,10 +986,39 @@ async function pollQuotes() {
     const r = await fetch("/api/quotes");
     if (r.status === 401) return location.href = "/login.html";   // session expired / logged out elsewhere
     const list = await r.json();
-    list.forEach(q => { if (!q.error) quotes[q.id] = q; });
-    renderWatchlist(); applyLive();
-    document.title = `${state.id} ${fmt(quotes[state.id]?.last, sym(state.id).decimals)} · investingview`;
+    list.forEach(q => { if (!q.error && newer(q, quotes[q.id])) quotes[q.id] = q; });
+    renderWatchlist(); applyLive(); setTitle();
   } catch (e) { status("quotes error: " + e.message); }
+}
+// an older answer (Yahoo's servers are not always in sync) never overwrites a newer price
+const newer = (n, o) => !o || (n.time ?? 0) >= (o.time ?? 0);
+const setTitle = () => document.title = `${state.id} ${fmt(quotes[state.id]?.last, sym(state.id)?.decimals)} · investingview`;
+
+// ---------- fast lane (UI-006): the chart's symbol every 1 s while the tab is visible; the watchlist stays at 10 s.
+// The server shares a 1 s cache per symbol and pauses itself for 5 min after a Yahoo 429 (answers {backoff}).
+let fastBusy = false;
+async function pollFast() {
+  const id = state.id;
+  if (document.hidden || fastBusy || !id || !lastBar) return;
+  fastBusy = true;
+  try {
+    const q = await fetch(`/api/quote?id=${encodeURIComponent(id)}`).then(r => r.ok ? r.json() : null);
+    if (q && !q.error && !q.backoff && q.last != null && id === state.id && newer(q, quotes[id])) {
+      quotes[id] = q; applyLive(); updateRow(id); setTitle();
+    }
+  } catch (e) { /* the 10 s poll reports errors */ }
+  finally { fastBusy = false; }
+}
+// patch one watchlist row in place: rebuilding all rows every second would swallow clicks and drags
+function updateRow(id) {
+  if (drag?.on) return;
+  const tr = document.querySelector(`#wl tr.row[data-id="${CSS.escape(id)}"]`), s = sym(id), q = quotes[id];
+  if (!tr || !s || !q) return;
+  const [, price, chg, ext] = tr.cells;
+  price.innerHTML = `${q.session ? `<span class="tag ${q.session}">${q.session}</span>` : ""}${fmt(q.last, s.decimals)}`;
+  chg.className = cls(q.chg); chg.textContent = pct(q.chg);
+  ext.className = "last " + cls(q.ext_chg);
+  if (ext.firstChild?.nodeType === 3) ext.firstChild.nodeValue = pct(q.ext_chg); else ext.prepend(pct(q.ext_chg));
 }
 
 async function logout() {
@@ -1011,6 +1040,7 @@ async function logout() {
   renderWatchlist();
   await select(state.id, TFS[state.tf] ? state.tf : "1h");
   pollQuotes(); setInterval(pollQuotes, 10000);
+  setInterval(pollFast, 1000);
   // intraday: re-sync candles from Yahoo every minute (fixes live-built bars, fills gaps)
   setInterval(() => { if (TFS[state.tf] < 86400) loadCandles(false); }, 60000);
 })();

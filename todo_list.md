@@ -392,3 +392,7 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 **Situation:** Luis couldn't run Investing View while working on jobapply: both default to port 8765; jobapply held it, Investing View was down, and the pi MCP reached jobapply.
 **Solution:** (`54d1b7b`) Investing View moved to **8790** (server default, `ops/autostart.sh`, docs, `~/.pi/agent/mcp.json` URL; jobapply untouched). Tested with jobapply still running: 8765 = "Log in · Job Apply", 8790 = Investing View (login, chart, no page errors), pi MCP `connected, 16 tools` on 8790 + read-only call OK.
 
+## UI-006: Faster price for the symbol on the chart (opened + solved 2026-12-11, Luis)
+**Situation:** Luis compared with TradingView and saw a lag. Measured: stocks were ≤ 8 s old at Yahoo, but our page polled every 10 s (+ 10 s server cache) → up to ~20 s; VIX 15 min / WTI 10 min are Yahoo's own delay. Options: P1 fast lane for the chart symbol at 1 s, P2 at 2 s, P3 everything at 1 s (block risk).
+**Solution:** (this commit) Luis chose P1 ("if something breaks, we increase it"): `/api/quote` + `pool.fetch_fast_quote` (1 s shared cache, out-of-order guard, 429 → 5 min pause), browser `pollFast` every 1 s while visible. Tested in the browser: NVDA price changed 11 times in 20 s, 0 backward jumps, chart candle = quote in 19 of 20 samples, ~1 request/s, clicking another row works (SXR8 via Tradegate), no page errors. If Yahoo answers 429: raise `FAST_TTL` + the browser interval to 2 s.
+

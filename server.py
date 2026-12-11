@@ -145,6 +145,11 @@ class Handler(SimpleHTTPRequestHandler):
             if url.path == "/api/quotes":                  # shared 10 s cache, filtered to this user's list
                 mine = {s["id"] for s in db.watchlist(user["id"])}
                 return self._json([x for x in pool.fetch_all_quotes() if x["id"] in mine])
+            if url.path == "/api/quote":                   # fast lane (UI-006): the chart's symbol, shared 1 s cache
+                sym = pool.symbol_by_id(q.get("id", ""))
+                if not sym:
+                    return self._json({"error": "unknown symbol"}, 400)
+                return self._json(pool.fetch_fast_quote(sym))
             if url.path == "/api/candles":
                 sym = pool.symbol_by_id(q.get("id", ""))
                 tf = q.get("tf", "1h")

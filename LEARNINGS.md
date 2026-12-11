@@ -131,3 +131,9 @@
 - `~/GitHub/jobapply` (FastAPI) also defaults to **8765**. Whoever starts first gets the port; the other fails, and pi's `investingview` MCP silently reached jobapply instead. Investing View moved to **8790** (`PORT` env still overrides). Before picking a port: `lsof -nP -iTCP -sTCP:LISTEN`. Taken on this Mac: 8765 jobapply, 8767 + 9119 Hermes, 9223 Brave-Pi, 6505 gopeak.
 - Cookies on `localhost` are shared across ports (ports don't isolate cookies); ours is named `iv_session`, so logins in both apps don't collide.
 
+## 2026-12-11: how live Yahoo quotes are
+- Measured (NVDA, market open, 1 request/s for 20 s): the price changed in 10 of 19 answers (~every 2 s), each request 0.05–0.17 s. "Age 8 s" in a quote = time since the last trade Yahoo knows, not our delay.
+- **Yahoo's edge servers answer out of order**: an older snapshot (older `regularMarketTime`) can arrive after a newer one. At 1 s polling the price would jump back and forth, so answers with an older trade time are dropped (server: `fetch_fast_quote`, browser: `newer()`).
+- Rebuilding the whole watchlist (`innerHTML`) every second would swallow clicks/drags; the fast lane patches one row in place (`updateRow`).
+- Yahoo's limits are unpublished: keep the per-second load to one symbol; on a 429 back off (5 min) instead of retrying.
+

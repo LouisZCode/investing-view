@@ -276,6 +276,38 @@ def fetch_all_quotes(max_age=10):
     return data
 
 
+# ---------- fast lane (UI-006): the symbol on the chart, every 1 s (the watchlist stays on the 10 s cache above)
+FAST_TTL = 1.0          # shared per symbol: several tabs / users on one symbol still cost 1 request per second
+BACKOFF_S = 300         # after a Yahoo 429 ("too many requests") the fast lane pauses 5 min
+_fast = {}              # id -> {"t": fetched_at, "q": quote}
+_fast_lock = threading.Lock()
+_backoff = {"until": 0.0}
+
+
+def fetch_fast_quote(sym):
+    """One symbol's quote, at most 1 s old. Yahoo's edge servers sometimes answer with an older snapshot:
+    an answer with an older trade time than the one already served is dropped (the price never jumps back).
+    During a 429 backoff -> {"id", "backoff": seconds left}; the 10 s watchlist poll keeps running."""
+    with _fast_lock:
+        now = time.time()
+        c = _fast.get(sym["id"])
+        if c and now - c["t"] < FAST_TTL:
+            return c["q"]
+        if now < _backoff["until"]:
+            return {"id": sym["id"], "backoff": int(_backoff["until"] - now)}
+        try:
+            q = fetch_quote(sym)
+        except urllib.error.HTTPError as e:
+            if e.code == 429:
+                _backoff["until"] = now + BACKOFF_S
+                print(f"[quotes] Yahoo 429: fast lane paused {BACKOFF_S // 60} min", flush=True)
+            raise
+        if c and (q.get("time") or 0) < (c["q"].get("time") or 0):
+            q = c["q"]                                  # out-of-order answer: keep the newer one
+        _fast[sym["id"]] = {"t": now, "q": q}
+        return q
+
+
 # ---------- fundamentals: trailing-12-month EPS from SEC EDGAR (US filers only)
 # SEC requires a User-Agent with a real contact email (it answers 403 to github noreply addresses).
 # The email comes from your LOCAL git config at runtime, so it never lands in this public repo.

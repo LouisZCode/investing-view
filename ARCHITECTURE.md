@@ -105,6 +105,7 @@ flowchart LR
 Every write route (add, remove, move, drawings) logs to `events` with the caller's actor/via.
 | GET | `/api/candles?id=<id>&tf=<1m\|1h\|1W\|1M>` | `{id, tf, source, ticker, tz, fetched, bars[]}` | always a fresh Yahoo fetch; also written to `data/` |
 | GET | `/api/quotes` | array of quotes, one per symbol on **this user's** list | shared fetch of all watched symbols (8 parallel), **cached 10 s** |
+| GET | `/api/quote?id=<id>` | one quote (same fields) or `{id, backoff: s}` | **fast lane (UI-006)**: the chart polls its symbol every 1 s while the tab is visible; shared 1 s cache per symbol; an answer with an older trade time than the one served is dropped; a Yahoo 429 pauses the fast lane 5 min (the 10 s list poll keeps running) |
 | GET | `/api/settings` | this user's settings or `{}` | |
 | GET | `/api/fundamentals?id=<id>` | `{eps, quarters[{end, eps}], entity, concept, source, pending}` or `{eps: null, reason}` | trailing-12-month diluted EPS from SEC EDGAR, cached 12 h in memory (6 h while `pending`) |
 | GET | `/api/earnings?id=<id>` | `{past[{date, eps?, forecast?, surprise?, quarter?}], next{date, estimated, when, forecast, quarter} \| null, fetched}` | from `data/earnings.json`, refetched when due |
@@ -469,4 +470,5 @@ Tool errors return MCP `isError: true` with one plain sentence the LLM can act o
 | 2026-12-08 | MCP v2 (from the first real use) | `540ee25` | 16 tools: watchlist add/remove/order (`db.reorder_watchlist`, one event), `get_candles` 1D + `get_daily_closes` (`pool.fetch_daily`), `draw_trade_pins` (batch, hover = only the text), `delete_drawings` (exact ids, clear errors), `list_drawings` with points; `structuredContent` on every answer; short `instructions`. Tested: protocol script, real pi agent on a throwaway account (today's job in 5 calls), read-only pi check on Luis's account |
 | 2026-12-08 | Purple price line + keep zoom (UI-005, UI-004) | `d54a9ed` | `cfg.candles.priceLine` (panel row "Price line" + "auto"; Luis = `#ab47bc`); symbol switch on the same timeframe keeps bars-from-edge or dates |
 | 2026-12-11 | Port 8765 → 8790 (OPS-002) | `54d1b7b` | jobapply also uses 8765; Investing View now `PORT` default 8790, pi MCP URL `http://localhost:8790/mcp` |
+| 2026-12-11 | Fast lane: chart symbol every 1 s (UI-006) | (this commit) | `/api/quote` + `pool.fetch_fast_quote` (1 s shared cache, out-of-order guard, 429 → 5 min pause); browser `pollFast` (visible tab only) patches the chart, its watchlist row (`updateRow`, in place) and the title; `newer()` keeps both polls from overwriting a newer price. Yahoo load ~1.3 → ~2.3 req/s |
 
