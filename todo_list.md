@@ -199,18 +199,6 @@ Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add
 **Proposal-1:** Serve from cache when younger than N seconds (1m: 30 s, 1h: 5 min, 1W/1M: 1 h).
 **Proposal-2:** Incremental: load cache, fetch only the tail, merge.
 
-## OPS-001: Server must be started by hand (opened 2026-12-04, Agent)
-
-**Situation:** After a reboot the app is down until `python3 server.py` is run.
-
-**Proposal-1:** macOS LaunchAgent that starts it at login.
-
-**Update 2026-12-04:** More important now: the earnings/EPS scheduler (FEATURE-010) only runs while the server runs.
-
-**Update 2026-12-08:** Even more important with MCP-001: agents can only reach the account while the server runs.
-
-**Update 2026-12-08 (Luis: "OPS-001", tried):** `ops/autostart.sh install|uninstall|status|restart` writes a LaunchAgent (`com.investingview.server`, RunAtLoad + KeepAlive, log `~/Library/Logs/investingview.log`). **Blocked by macOS privacy (TCC):** a launchd-started python may not read `~/Desktop` → `can't open file …/server.py: [Errno 1] Operation not permitted`. Agent removed again, server restarted by hand. Options for Luis: **Proposal-1:** give the Homebrew Python "Full Disk Access" (2 min, but broad, and likely lost on a Python upgrade). **Proposal-2:** move the repo out of Desktop, e.g. `~/GitHub/investingview` (no permission needed, robust). **Proposal-3:** a login item that opens Terminal with a `.command` file (Terminal already has access; a window opens at login).
-
 ## TEST-001: Post-market tag not verified live (opened 2026-12-04, Agent)
 
 **Situation:** Extended hours were built and tested during pre-market only. Post-market (22:00–02:00 CET) logic (`post` tag, Ext vs today's close, blue band) is untested with live data.
@@ -399,4 +387,20 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 ## UI-007: Layout scrambles in a smaller window (opened + solved 2026-12-11, Luis)
 **Situation:** Luis wants the app full-screen sometimes and in half the screen other times; at smaller sizes the top bar buttons wrapped and stacked, the watchlist kept 340 px and pushed the page sideways (columns cut off).
 **Solution:** (`c0f19df`) CSS only: watchlist scales 260–340 px, top bar items never wrap inside, the status text gives way first, then the bar takes a 2nd row; under 700 px the watchlist sits below the chart. Tested at 1440 / 1280 / 960 / 720 / 600 / 420 px wide and 450 px high: no sideways scroll, no wrapped button, all watchlist columns visible, no page errors.
+
+## OPS-001: Server must be started by hand (opened 2026-12-04, Agent; solved 2026-12-11)
+
+**Situation:** After a reboot the app is down until `python3 server.py` is run.
+
+**Proposal-1:** macOS LaunchAgent that starts it at login.
+
+**Update 2026-12-04:** More important now: the earnings/EPS scheduler (FEATURE-010) only runs while the server runs.
+
+**Update 2026-12-08:** Even more important with MCP-001: agents can only reach the account while the server runs.
+
+**Update 2026-12-08 (Luis: "OPS-001", tried):** `ops/autostart.sh install|uninstall|status|restart` writes a LaunchAgent (`com.investingview.server`, RunAtLoad + KeepAlive, log `~/Library/Logs/investingview.log`). **Blocked by macOS privacy (TCC):** a launchd-started python may not read `~/Desktop` → `can't open file …/server.py: [Errno 1] Operation not permitted`. Agent removed again, server restarted by hand. Options for Luis: **Proposal-1:** give the Homebrew Python "Full Disk Access" (2 min, but broad, and likely lost on a Python upgrade). **Proposal-2:** move the repo out of Desktop, e.g. `~/GitHub/investingview` (no permission needed, robust). **Proposal-3:** a login item that opens Terminal with a `.command` file (Terminal already has access; a window opens at login).
+
+**Update 2026-12-11:** Luis asked for a menu bar icon like his `interview_recorder` app, and to run the server only when he opens it. Options: P1 menu bar app ⭐, P2 Dock app, P3 P1 + "open at login". Luis chose **P1**.
+
+**Solution:** (this commit) `ops/install_app.sh` + `ops/menubar/InvestingView.swift` → `/Applications/Investing View.app`: launching it starts the server and opens the chart, the 📈 menu has Open / status / Restart Server / Open Log / Quit, Quit stops the server; a hand-started server is used and left alone. One-time Desktop prompt (Luis allowed) instead of Full Disk Access. `ops/autostart.sh` removed. Tested: server runs as the app's child, Quit frees the port, relaunch, killed server restarts on Open, hand-started server survives Quit, pi MCP connected.
 

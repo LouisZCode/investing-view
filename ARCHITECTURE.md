@@ -68,6 +68,7 @@ flowchart LR
 | `server.py` | ✅ | HTTP server: static files + `/api/*` routes, login (cookie) / API-key auth, `POST /mcp` (agents), hourly scheduler thread. |
 | `mcp_tools.py` | ✅ | MCP server logic (JSON-RPC 2.0 by hand, stdlib): `initialize` (+ the drawing guide as `instructions`), `tools/list`, `tools/call`, `ping`; 9 tools (§11.5). Called in-process by `server.py`. |
 | `db.py` | ✅ | SQLite store (stdlib `sqlite3`): schema, scrypt passwords, sessions, API keys, catalog, per-user watchlist/settings/drawings. |
+| `ops/install_app.sh`, `ops/menubar/*.swift` | ✅ | macOS menu bar app (OPS-001): starts/stops the server, opens the chart; the build output lives only in `/Applications`, never in git. |
 | `manage.py` | ✅ | Account CLI: `user add/passwd/list/del`, `key add`, `history`, `import` (old files → an account), `draw` (the drawing recipes from the terminal = local test of the MCP tools). |
 | `recipes.py` | ✅ | The 4 drawing recipes as code (`risk_zones`, `discount_lines`, `average_line`, `trade_pin`, `clear`, `listing`): fetches daily candles (Yahoo `1d`) for the window, computes high/low/middle/prices/dates, builds the plugin JSON per `docs/drawing-recipes.md`, writes via `db.patch_agent_drawings`. Shared by `manage.py draw` and the MCP (MCP-001). |
 | `static/login.html` | ✅ | Login form (eye button shows/hides the password) → `POST /api/login` → `/`. |
@@ -329,7 +330,8 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 ## 10. Operations
 
 - First time: `python3 manage.py user add <name>` (asks for a password). Moving from the old files: `python3 manage.py import <name>`.
-- Start: `python3 server.py` (port via `PORT=…`). Logs to stdout.
+- Start: the **menu bar app** (OPS-001): `sh ops/install_app.sh` once (builds `ops/menubar/InvestingView.swift` into `/Applications/Investing View.app`, writes `Contents/Resources/config.json` {repo, python, port}, ad-hoc signs, starts it). Launching the app starts `python3 -u server.py` (log `~/Library/Logs/investingview.log`) and opens the chart; the 📈 menu: Open Investing View · status · Restart Server · Open Log · Quit (**Quit stops the server**). A server started by hand is used as is ("started outside the app") and never stopped by the app. First launch: macOS asks once for Desktop access (the repo lives there); python started by the app inherits it. Rebuild after editing the Swift file or moving the repo: re-run the script; `sh ops/install_app.sh uninstall` removes it.
+- Start by hand (agents, tests): `python3 server.py` (port via `PORT=…`). Logs to stdout.
 - History: `python3 manage.py history <name> [symbol] [n]` (who / when / what, oldest first).
 - Accounts: `python3 manage.py user list | passwd <name> | del <name>`; agent key: `python3 manage.py key add <name> <label>`.
 - Backup: copy `data/iv.db` **+ `-wal` + `-shm`** together while the server is stopped, or `sqlite3 data/iv.db ".backup x.db"` / Python `con.backup()` (one consistent file). Before schema changes a copy goes to `data/iv.db.bak-<date>-before-<item>`.
@@ -472,4 +474,5 @@ Tool errors return MCP `isError: true` with one plain sentence the LLM can act o
 | 2026-12-11 | Port 8765 → 8790 (OPS-002) | `54d1b7b` | jobapply also uses 8765; Investing View now `PORT` default 8790, pi MCP URL `http://localhost:8790/mcp` |
 | 2026-12-11 | Fast lane: chart symbol every 1 s (UI-006) | `dce01e8` | `/api/quote` + `pool.fetch_fast_quote` (1 s shared cache, out-of-order guard, 429 → 5 min pause); browser `pollFast` (visible tab only) patches the chart, its watchlist row (`updateRow`, in place) and the title; `newer()` keeps both polls from overwriting a newer price. Yahoo load ~1.3 → ~2.3 req/s |
 | 2026-12-11 | Layout follows the window (UI-007) | `c0f19df` | CSS only: watchlist `clamp(260px, 25vw, 340px)`; top bar `nowrap` buttons, status text shrinks first (ellipsis), then the bar wraps to a 2nd row; narrow watchlist tightens cells (container query); under 700 px the watchlist moves below the chart (34%); `100dvh`, no page scroll. Tested 1440 / 1280 / 960 / 720 / 600 / 420 px wide + 450 px high: no overflow, no wrapped button, all 4 watchlist columns fit |
+| 2026-12-11 | Menu bar app (OPS-001) | (this commit) | `/Applications/Investing View.app` (Swift, `NSStatusItem`, no Dock icon): launch = server + chart, Quit = server off; one-time Desktop prompt instead of Full Disk Access. Tested: start via app (server = child of the app), Quit frees the port, relaunch, server killed → app restarts it on Open, hand-started server kept on Quit, pi MCP connected. Replaces `ops/autostart.sh` (LaunchAgent, blocked by TCC) |
 

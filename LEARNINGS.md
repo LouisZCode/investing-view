@@ -141,3 +141,10 @@
 - The old grid (`1fr 340px`, fixed 40 px top bar, wrapping buttons) broke below ~1000 px: MA buttons wrapped inside ("SMA" over "50"), the timeframes stacked out of the bar (top −26 px), and under 857 px the page scrolled sideways and cut the watchlist. Fixes: `white-space:nowrap` + `flex:none` on bar items, let the bar itself wrap, give the shrinking job to the status text, and `minmax(0, 1fr)` + `min-height:0` so the chart cell may shrink (grid items default to `min-width:auto`).
 - Test sizes with Playwright `page.setViewportSize()` and check `scrollWidth - innerWidth` (sideways overflow) plus the height of each button (> 30 px = wrapped).
 
+## 2026-12-11: menu bar app vs macOS privacy (OPS-001)
+- A compiled app bundle (Mach-O main executable + `NSDesktopFolderUsageDescription`) gets the one-time "access the Desktop folder?" prompt; **the python it starts with `Process` inherits that grant** (TCC "responsible process" = the app). So no Full Disk Access and no repo move were needed. Same lesson as `interview_recorder`'s launcher.
+- The app reads `server.py` itself before starting python: that read is what shows the prompt, and it blocks until the person answers (the app looked "stuck" until Allow was clicked).
+- Quit an `LSUIElement` app from a script: `osascript -e 'tell application id "com.investingview.menubar" to quit'` (runs `applicationWillTerminate`, which stops the server).
+- `open` on an already running app calls `applicationShouldHandleReopen` → used as "open the chart (and start the server if it died)".
+- Ad-hoc signing changes with every rebuild: macOS may ask for Desktop access again after `ops/install_app.sh`.
+

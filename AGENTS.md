@@ -11,7 +11,7 @@ A minimal, personal TradingView replacement with **no account limits** that doub
 Done so far: watchlist, candles, extended hours, MAs, style panel, drawing engine (no toolbar), P/E column, earnings diamonds + hourly schedule, **accounts** (SQLite, login, per-user watchlist/settings/drawings).
 Direction (2026-12-08): a **personal multi-user app**: Luis + maybe a few friends, each with their own watchlist, drawings and agents. Agents connect through an **MCP server per user** (API key) to read that user's watchlist and draw on their symbols.
 Done 2026-12-08: watchlist editing (WL-001 add via "+", WL-002 remove with Undo, WL-003 drag), HIST-001 status + history (who/when/what, perpetual drawings), DRAW-002 agent layer + hover text + text editor, drawing recipes (`docs/drawing-recipes.md`, `recipes.py`, `manage.py draw`), **MCP v2 local** (`/mcp`, 16 tools incl. watchlist editing + batch pins, registered in Luis's pi).
-Next candidates (Luis picks): OPS-001 autostart · MCP-001 more tools (quotes/P/E/earnings) · DRAW-003 discount-% lines Luis drags himself · OPS-001 autostart · WL-005 search popup · FEATURE-007 buy zones (waits for his formulas) · FEATURE-008 trades + PnL.
+Next candidates (Luis picks): MCP-001 more tools (quotes/P/E/earnings) · DRAW-003 discount-% lines Luis drags himself · WL-005 search popup · FEATURE-007 buy zones (waits for his formulas) · FEATURE-008 trades + PnL.
 The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs any manual UX himself.
 
 ## Project laws
@@ -22,7 +22,7 @@ The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs a
 5. **TradingView semantics for the watchlist.** Chg% = regular-session day change; Ext = extended-hours move only, empty during regular hours. Don't "fix" this into a total change.
 6. **Settings are data, not code.** User-visible look (colors, thickness, on/off) goes into `DEFAULTS` + the user's `settings` row via the panel, never hard-coded per user.
 10. **Everything per user goes through `db.py`.** Every `/api` data route acts on the authenticated user (`user["id"]`); market data (quotes, candles, EPS, earnings) stays shared. Schema changes = `CREATE TABLE IF NOT EXISTS` + `db.MIGRATIONS` (additive only); back up `data/iv.db` first; never drop user data without Luis's OK. **Nothing user-made is hard-deleted:** watchlist rows get `status = removed`, every change is logged to the append-only `events` table with `who` (actor + via). New write paths must pass `who`.
-7. **Test in the browser before claiming done.** Restart the server (`kill $(lsof -ti :8790)`, then `python3 server.py`), load the page, check the console for errors, verify the feature. Numbers in reports must come from the running app or files, not memory.
+7. **Test in the browser before claiming done.** Restart the server (`kill $(lsof -ti :8790)`, then `python3 server.py`, or `open "/Applications/Investing View.app"` to hand it back to the menu bar app), load the page, check the console for errors, verify the feature. Numbers in reports must come from the running app or files, not memory.
 8. **Doc law.** A change that alters how the system works updates `ARCHITECTURE.md` in the same commit. A new trap/quirk goes to `LEARNINGS.md` (dated). A finished situation moves to Solved in `todo_list.md` with date + commit.
 9. **No CLAUDE.md with content.** Rules live here.
 
@@ -57,6 +57,7 @@ The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs a
 | 2026-12-08 | MCP v2: watchlist editing, daily prices, batch pins, delete by id, structured answers, short instructions; **pin hover = only the agent's text** (option A) | Luis's first real agent session: 25 direct API calls for the watchlist, 39 pin calls, unwanted "BUY · date @ price" header; Luis chose P2 (all) + A |
 | 2026-12-11 | Port **8790** instead of 8765 | jobapply also uses 8765; both projects must run side by side; moving Investing View touches only this repo |
 | 2026-12-11 | Fast lane: the chart's symbol polls every **1 s** (watchlist stays 10 s), 429 → 5 min pause | Luis wants to see the price move like on TradingView; Yahoo changes ~every 2 s; only one symbol fast keeps the load gentle (law 4). If it breaks: go to 2 s |
+| 2026-12-11 | Menu bar app (`ops/install_app.sh`, Swift) starts/stops the server; no LaunchAgent | Luis: one click to open, nothing running when not used; a real app bundle gets the Desktop permission (TCC) that blocked the LaunchAgent. Swift is macOS tooling outside the app itself, so law 1 (stdlib + one HTML) still holds |
 
 ## Manager & Context Masters organization (installed 2026-12-04)
 
