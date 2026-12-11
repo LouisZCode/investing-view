@@ -468,5 +468,5 @@ Tool errors return MCP `isError: true` with one plain sentence the LLM can act o
 | 2026-12-08 | Fit button (UI-003) | `819d0af` | on/off "Fit": candles-only autoscale + 10%/8% margins vs the library default (20%/10%, MAs included); saved in settings; re-fit on switch |
 | 2026-12-08 | MCP v2 (from the first real use) | `540ee25` | 16 tools: watchlist add/remove/order (`db.reorder_watchlist`, one event), `get_candles` 1D + `get_daily_closes` (`pool.fetch_daily`), `draw_trade_pins` (batch, hover = only the text), `delete_drawings` (exact ids, clear errors), `list_drawings` with points; `structuredContent` on every answer; short `instructions`. Tested: protocol script, real pi agent on a throwaway account (today's job in 5 calls), read-only pi check on Luis's account |
 | 2026-12-08 | Purple price line + keep zoom (UI-005, UI-004) | `d54a9ed` | `cfg.candles.priceLine` (panel row "Price line" + "auto"; Luis = `#ab47bc`); symbol switch on the same timeframe keeps bars-from-edge or dates |
-| 2026-12-11 | Port 8765 → 8790 (OPS-002) | (this commit) | jobapply also uses 8765; Investing View now `PORT` default 8790, pi MCP URL `http://localhost:8790/mcp` |
+| 2026-12-11 | Port 8765 → 8790 (OPS-002) | `54d1b7b` | jobapply also uses 8765; Investing View now `PORT` default 8790, pi MCP URL `http://localhost:8790/mcp` |
 
