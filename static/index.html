@@ -11,13 +11,19 @@
   * { box-sizing: border-box; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
                font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-  #app { display:grid; grid-template-columns: 1fr 340px; grid-template-rows: 40px 1fr; height:100vh; }
-  #top { grid-column:1 / 2; display:flex; align-items:center; gap:12px; padding:0 12px;
-         border-bottom:1px solid var(--line); }
+  /* UI-007 layout: the watchlist scales with the window (260-340 px), the top bar never squeezes a button:
+     the status text gives way first, then the bar wraps into a second row; under 700 px the watchlist goes below the chart */
+  #app { display:grid; grid-template-columns: minmax(0, 1fr) clamp(260px, 25vw, 340px);
+         grid-template-rows: auto minmax(0, 1fr); height:100vh; height:100dvh; overflow:hidden; }
+  #top { grid-column:1 / 2; display:flex; flex-wrap:wrap; align-items:center; gap:4px 12px; padding:4px 12px; min-height:40px;
+         min-width:0; white-space:nowrap; border-bottom:1px solid var(--line); }
+  #top > * { flex:none; }
+  #title { flex:0 1 auto !important; min-width:0; overflow:hidden; text-overflow:ellipsis; }
   #title b { font-size:14px; } #title span { color:var(--dim); margin-left:6px; }
   #tfs button { background:none; border:0; color:var(--dim); padding:4px 8px; cursor:pointer; border-radius:4px; }
   #tfs button.on, #tfs button:hover { color:var(--text); background:#2a2e39; }
-  #status { margin-left:auto; color:var(--dim); font-size:11px; }
+  #status { margin-left:auto; color:var(--dim); font-size:11px; flex:1 1 0 !important; min-width:0; overflow:hidden;
+            text-overflow:ellipsis; text-align:right; }
   #mas { display:flex; gap:4px; padding-left:10px; border-left:1px solid var(--line); }
   #mas button { background:none; border:1px solid transparent; color:var(--dim); padding:3px 7px; cursor:pointer;
                 border-radius:4px; font-size:12px; display:flex; align-items:center; gap:5px; }
@@ -54,7 +60,7 @@
   #panel .w { background:#2a2e39; border:1px solid transparent; color:var(--text); border-radius:4px; cursor:pointer;
               width:30px; height:22px; display:flex; align-items:center; justify-content:center; }
   #panel .w.on { border-color:#5b8cff; } #panel .w i { display:block; width:16px; background:currentColor; border-radius:2px; }
-  #chart { grid-column:1 / 2; grid-row:2; position:relative; display:flex; min-width:0; }
+  #chart { grid-column:1 / 2; grid-row:2; position:relative; display:flex; min-width:0; min-height:0; }
   #cv { flex:1; min-width:0; position:relative; }
   /* P/E column: right of the price axis, reference only */
   #pe { width:58px; flex:none; position:relative; border-left:1px solid #2a2a2a; overflow:hidden; user-select:none;
@@ -125,6 +131,14 @@
   .rt { color:#f7a600; font-size:9px; vertical-align:super; margin-left:2px; }
   .tag { font-size:9px; padding:0 3px; border-radius:3px; margin-right:4px; vertical-align:1px; }
   .tag.pre { color:#ffa726; background:#ffa72622; } .tag.post { color:#5b8cff; background:#2962ff2e; }
+  /* narrow watchlist: tighter cells so all 4 columns fit */
+  #side { container-type:inline-size; min-width:0; }
+  @container (max-width: 320px) { #side td, #side th { padding-left:5px; padding-right:5px; } #side td { font-size:12px; } }
+  /* narrow window (quarter screen / phone): chart on top, watchlist below */
+  @media (max-width: 700px) {
+    #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 34%; }
+    #side { grid-column:1; grid-row:3; border-left:0; border-top:1px solid var(--line); }
+  }
 </style>
 </head>
 <body>

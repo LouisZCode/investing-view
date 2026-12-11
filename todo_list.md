@@ -396,3 +396,7 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 **Situation:** Luis compared with TradingView and saw a lag. Measured: stocks were ≤ 8 s old at Yahoo, but our page polled every 10 s (+ 10 s server cache) → up to ~20 s; VIX 15 min / WTI 10 min are Yahoo's own delay. Options: P1 fast lane for the chart symbol at 1 s, P2 at 2 s, P3 everything at 1 s (block risk).
 **Solution:** (`dce01e8`) Luis chose P1 ("if something breaks, we increase it"): `/api/quote` + `pool.fetch_fast_quote` (1 s shared cache, out-of-order guard, 429 → 5 min pause), browser `pollFast` every 1 s while visible. Tested in the browser: NVDA price changed 11 times in 20 s, 0 backward jumps, chart candle = quote in 19 of 20 samples, ~1 request/s, clicking another row works (SXR8 via Tradegate), no page errors. If Yahoo answers 429: raise `FAST_TTL` + the browser interval to 2 s.
 
+## UI-007: Layout scrambles in a smaller window (opened + solved 2026-12-11, Luis)
+**Situation:** Luis wants the app full-screen sometimes and in half the screen other times; at smaller sizes the top bar buttons wrapped and stacked, the watchlist kept 340 px and pushed the page sideways (columns cut off).
+**Solution:** (this commit) CSS only: watchlist scales 260–340 px, top bar items never wrap inside, the status text gives way first, then the bar takes a 2nd row; under 700 px the watchlist sits below the chart. Tested at 1440 / 1280 / 960 / 720 / 600 / 420 px wide and 450 px high: no sideways scroll, no wrapped button, all watchlist columns visible, no page errors.
+

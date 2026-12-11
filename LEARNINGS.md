@@ -137,3 +137,7 @@
 - Rebuilding the whole watchlist (`innerHTML`) every second would swallow clicks/drags; the fast lane patches one row in place (`updateRow`).
 - Yahoo's limits are unpublished: keep the per-second load to one symbol; on a 429 back off (5 min) instead of retrying.
 
+## 2026-12-11: layout at half-screen widths
+- The old grid (`1fr 340px`, fixed 40 px top bar, wrapping buttons) broke below ~1000 px: MA buttons wrapped inside ("SMA" over "50"), the timeframes stacked out of the bar (top −26 px), and under 857 px the page scrolled sideways and cut the watchlist. Fixes: `white-space:nowrap` + `flex:none` on bar items, let the bar itself wrap, give the shrinking job to the status text, and `minmax(0, 1fr)` + `min-height:0` so the chart cell may shrink (grid items default to `min-width:auto`).
+- Test sizes with Playwright `page.setViewportSize()` and check `scrollWidth - innerWidth` (sideways overflow) plus the height of each button (> 30 px = wrapped).
+
