@@ -398,5 +398,5 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 
 ## UI-007: Layout scrambles in a smaller window (opened + solved 2026-12-11, Luis)
 **Situation:** Luis wants the app full-screen sometimes and in half the screen other times; at smaller sizes the top bar buttons wrapped and stacked, the watchlist kept 340 px and pushed the page sideways (columns cut off).
-**Solution:** (this commit) CSS only: watchlist scales 260–340 px, top bar items never wrap inside, the status text gives way first, then the bar takes a 2nd row; under 700 px the watchlist sits below the chart. Tested at 1440 / 1280 / 960 / 720 / 600 / 420 px wide and 450 px high: no sideways scroll, no wrapped button, all watchlist columns visible, no page errors.
+**Solution:** (`c0f19df`) CSS only: watchlist scales 260–340 px, top bar items never wrap inside, the status text gives way first, then the bar takes a 2nd row; under 700 px the watchlist sits below the chart. Tested at 1440 / 1280 / 960 / 720 / 600 / 420 px wide and 450 px high: no sideways scroll, no wrapped button, all watchlist columns visible, no page errors.
 
