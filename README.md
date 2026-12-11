@@ -6,7 +6,7 @@ Minimal personal chart viewer: your watchlist + candles, free data, no account l
     python3 manage.py user add <name>   # once: create your account (asks for a password)
     python3 server.py                   # then open http://localhost:8790 and log in
 
-**Mac menu bar app (optional):** `sh ops/install_app.sh` builds **Investing View.app** into `/Applications`. Open it (Spotlight: "Investing View") → the server starts and the chart opens; a 📈 icon in the menu bar has *Open Investing View*, *Restart Server*, *Open Log* and *Quit* (Quit stops the server, so nothing runs in the background when you don't use it). First launch asks once for access to the Desktop folder: click Allow.
+**Mac menu bar app (optional):** `sh ops/install_app.sh` builds **Investing View.app** into `/Applications`. Open it (Spotlight: "Investing View") → the server starts and the chart opens; a 📈 icon in the menu bar has *Open Investing View*, *Restart Server*, *Open Log* and *Quit* (Quit stops the server, so nothing runs in the background when you don't use it). First launch asks once for access to the Desktop folder: click Allow. To start it from the Dock: drag **Investing View** from Applications into the Dock (it's a launcher there: no running dot, quit from the 📈 menu).
 
 Every account has its own watchlist, look and drawings, stored in `data/iv.db` (SQLite, local, gitignored). New accounts start with the symbols in `watchlist.example.json`. Change your password: `python3 manage.py user passwd <name>` (add `--show` to see what you type). The login page has an eye button to show the password.
 

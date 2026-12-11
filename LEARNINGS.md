@@ -147,4 +147,7 @@
 - Quit an `LSUIElement` app from a script: `osascript -e 'tell application id "com.investingview.menubar" to quit'` (runs `applicationWillTerminate`, which stops the server).
 - `open` on an already running app calls `applicationShouldHandleReopen` → used as "open the chart (and start the server if it died)".
 - Ad-hoc signing changes with every rebuild: macOS may ask for Desktop access again after `ops/install_app.sh`.
+- Pin an app to the Dock from a script: `defaults write com.apple.dock persistent-apps -array-add '<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>file:///Applications/Investing%20View.app/</string><key>_CFURLStringType</key><integer>15</integer></dict></dict><key>tile-type</key><string>file-tile</string></dict>'` then `killall Dock`. An `LSUIElement` (menu bar) app works as a Dock launcher but shows no running dot.
+- On macOS 26+ menu bar items have no per-app windows in `CGWindowListCopyWindowInfo`, so a script can't check whether a status item is visible; ask the person (and without Screen Recording permission `screencapture` fails).
+- "Menu bar" for Luis can mean the Dock: confirm with a screenshot before building.
 
