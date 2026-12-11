@@ -12,7 +12,7 @@ and (planned, §11) their own **agents** that read the watchlist and draw throug
 One Python process, one HTML page, one SQLite file, no build step, no dependencies.
 
 ```
-python3 server.py   →   http://localhost:8765
+python3 server.py   →   http://localhost:8790
 ```
 
 ## 2. Big picture
@@ -24,7 +24,7 @@ flowchart LR
         LWC["Lightweight Charts v5.3.0<br/>(vendored, Apache 2.0)"]
         LCD["lightweight-charts-drawing v0.11.2<br/>(vendored, MIT)"]
     end
-    subgraph Server["server.py (Python stdlib, :8765)"]
+    subgraph Server["server.py (Python stdlib, :8790)"]
         API["HTTP handler<br/>/api/*  +  static files"]
         POOL["pool.py<br/>fetch + normalize"]
     end
@@ -332,7 +332,7 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 - History: `python3 manage.py history <name> [symbol] [n]` (who / when / what, oldest first).
 - Accounts: `python3 manage.py user list | passwd <name> | del <name>`; agent key: `python3 manage.py key add <name> <label>`.
 - Backup: copy `data/iv.db` **+ `-wal` + `-shm`** together while the server is stopped, or `sqlite3 data/iv.db ".backup x.db"` / Python `con.backup()` (one consistent file). Before schema changes a copy goes to `data/iv.db.bak-<date>-before-<item>`.
-- Restart: `kill $(lsof -ti :8765)` then start again (`pkill -f` misses Homebrew Python, see LEARNINGS).
+- Restart: `kill $(lsof -ti :8790)` then start again (`pkill -f` misses Homebrew Python, see LEARNINGS).
 - Reset a user's look: `sqlite3 data/iv.db "DELETE FROM settings WHERE user_id=…"`.
 - Smoke test data layer: `python3 pool.py`.
 - Repo: https://github.com/LouisZCode/investing-view (public; personal files are gitignored).
@@ -349,7 +349,7 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 2. Keep the key out of files: `security add-generic-password -U -a <label> -s investingview-mcp -w "<key>"` (macOS Keychain).
 3. Register (pi: `~/.pi/agent/mcp.json`; other clients use the same shape):
 ```json
-"investingview": {"url": "http://localhost:8765/mcp",
+"investingview": {"url": "http://localhost:8790/mcp",
   "headers": {"Authorization": "!echo Bearer $(security find-generic-password -s investingview-mcp -a pi -w)"}}
 ```
 4. Check: `pi mcp list` → `investingview: connected, 16 tools`. Then ask the agent e.g. "draw the 2-year risk zones and discount lines on NVDA". The server must run (`python3 server.py`); the log shows each call: `[mcp] luis pi draw_risk_zones ok`.
@@ -376,7 +376,7 @@ flowchart LR
         LLM["LLM"]
         BR["mcp_stdio.py<br/>(tiny bridge, only for<br/>stdio-only agents)"]
     end
-    subgraph Server["server.py (:8765)"]
+    subgraph Server["server.py (:8790)"]
         MCP["/mcp endpoint<br/>JSON-RPC: initialize,<br/>tools/list, tools/call"]
         TOOLS["mcp_tools.py<br/>tool schemas + handlers"]
         API["/api/* (browser)"]
@@ -400,10 +400,10 @@ One tool layer (`mcp_tools.py`), called in-process by the `/mcp` route: same fun
 - Hand-written JSON-RPC, stdlib only (no MCP SDK → "no dependencies" law holds). Methods: `initialize`, `notifications/initialized`, `tools/list`, `tools/call`, `ping`.
 - Agent config examples (key from `manage.py key add luis finance-agent`):
 ```json
-{"mcpServers": {"investingview": {"url": "http://localhost:8765/mcp",
+{"mcpServers": {"investingview": {"url": "http://localhost:8790/mcp",
                                    "headers": {"Authorization": "Bearer iv_…"}}}}
 {"mcpServers": {"investingview": {"command": "python3", "args": ["/path/to/investingview/mcp_stdio.py"],
-                                   "env": {"IV_URL": "http://localhost:8765", "IV_API_KEY": "iv_…"}}}}
+                                   "env": {"IV_URL": "http://localhost:8790", "IV_API_KEY": "iv_…"}}}}
 ```
 
 ### 11.4 Auth and scope
@@ -468,4 +468,5 @@ Tool errors return MCP `isError: true` with one plain sentence the LLM can act o
 | 2026-12-08 | Fit button (UI-003) | `819d0af` | on/off "Fit": candles-only autoscale + 10%/8% margins vs the library default (20%/10%, MAs included); saved in settings; re-fit on switch |
 | 2026-12-08 | MCP v2 (from the first real use) | `540ee25` | 16 tools: watchlist add/remove/order (`db.reorder_watchlist`, one event), `get_candles` 1D + `get_daily_closes` (`pool.fetch_daily`), `draw_trade_pins` (batch, hover = only the text), `delete_drawings` (exact ids, clear errors), `list_drawings` with points; `structuredContent` on every answer; short `instructions`. Tested: protocol script, real pi agent on a throwaway account (today's job in 5 calls), read-only pi check on Luis's account |
 | 2026-12-08 | Purple price line + keep zoom (UI-005, UI-004) | `d54a9ed` | `cfg.candles.priceLine` (panel row "Price line" + "auto"; Luis = `#ab47bc`); symbol switch on the same timeframe keeps bars-from-edge or dates |
+| 2026-12-11 | Port 8765 → 8790 (OPS-002) | (this commit) | jobapply also uses 8765; Investing View now `PORT` default 8790, pi MCP URL `http://localhost:8790/mcp` |
 

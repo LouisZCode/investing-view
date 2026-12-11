@@ -22,7 +22,7 @@ The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs a
 5. **TradingView semantics for the watchlist.** Chg% = regular-session day change; Ext = extended-hours move only, empty during regular hours. Don't "fix" this into a total change.
 6. **Settings are data, not code.** User-visible look (colors, thickness, on/off) goes into `DEFAULTS` + the user's `settings` row via the panel, never hard-coded per user.
 10. **Everything per user goes through `db.py`.** Every `/api` data route acts on the authenticated user (`user["id"]`); market data (quotes, candles, EPS, earnings) stays shared. Schema changes = `CREATE TABLE IF NOT EXISTS` + `db.MIGRATIONS` (additive only); back up `data/iv.db` first; never drop user data without Luis's OK. **Nothing user-made is hard-deleted:** watchlist rows get `status = removed`, every change is logged to the append-only `events` table with `who` (actor + via). New write paths must pass `who`.
-7. **Test in the browser before claiming done.** Restart the server (`kill $(lsof -ti :8765)`, then `python3 server.py`), load the page, check the console for errors, verify the feature. Numbers in reports must come from the running app or files, not memory.
+7. **Test in the browser before claiming done.** Restart the server (`kill $(lsof -ti :8790)`, then `python3 server.py`), load the page, check the console for errors, verify the feature. Numbers in reports must come from the running app or files, not memory.
 8. **Doc law.** A change that alters how the system works updates `ARCHITECTURE.md` in the same commit. A new trap/quirk goes to `LEARNINGS.md` (dated). A finished situation moves to Solved in `todo_list.md` with date + commit.
 9. **No CLAUDE.md with content.** Rules live here.
 
@@ -55,6 +55,7 @@ The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs a
 | 2026-12-08 | Drawing recipes (buy/sell pins, average line, 2-year risk zones, discount lines) fixed in `docs/drawing-recipes.md`; the MCP serves it as guidelines + recipe tools compute the layout | Luis: tested on PLTR, "perfect"; LLMs using the MCP must draw them the same way, aligned automatically |
 | 2026-12-08 | MCP v1 = local only, `POST /mcp` inside `server.py` (streamable HTTP, JSON answers, hand-written JSON-RPC, no SDK), registered in pi by URL; agent key kept in the macOS Keychain and read by the `!command` header; v1 tools = guide + watchlist + candles + the 4 recipes + list/clear | Luis: "something simple that first runs locally and I can test"; same pattern as TubeText (one `/mcp` URL, few tools, one-paste test prompt); keys never in files |
 | 2026-12-08 | MCP v2: watchlist editing, daily prices, batch pins, delete by id, structured answers, short instructions; **pin hover = only the agent's text** (option A) | Luis's first real agent session: 25 direct API calls for the watchlist, 39 pin calls, unwanted "BUY · date @ price" header; Luis chose P2 (all) + A |
+| 2026-12-11 | Port **8790** instead of 8765 | jobapply also uses 8765; both projects must run side by side; moving Investing View touches only this repo |
 
 ## Manager & Context Masters organization (installed 2026-12-04)
 

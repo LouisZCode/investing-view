@@ -4,7 +4,7 @@ Minimal personal chart viewer: your watchlist + candles, free data, no account l
 
 ## Run
     python3 manage.py user add <name>   # once: create your account (asks for a password)
-    python3 server.py                   # then open http://localhost:8765 and log in
+    python3 server.py                   # then open http://localhost:8790 and log in
 
 Every account has its own watchlist, look and drawings, stored in `data/iv.db` (SQLite, local, gitignored). New accounts start with the symbols in `watchlist.example.json`. Change your password: `python3 manage.py user passwd <name>` (add `--show` to see what you type). The login page has an eye button to show the password.
 
@@ -32,13 +32,13 @@ Moving averages: **SMA 50 / SMA 200** (on by default) and **EMA 20 / EMA 50** (o
 
 **Agent drawings:** your AI agents draw on their own layer, so they never overwrite your drawings and you never overwrite theirs. What an agent draws shows up on the open chart within ~2 seconds. You can still move, edit or delete agent drawings (it's all in the history). The **Agent N** button in the top bar (only when there are agent drawings) hides or shows them. **How agents should draw** (buy/sell pins, average line, risk zones, discount lines: colors, labels, layout) is fixed in [`docs/drawing-recipes.md`](docs/drawing-recipes.md); the MCP server hands that guide to every agent.
 
-**Connect an AI agent (MCP, local):** the server has an MCP endpoint at `http://localhost:8765/mcp`. Give each agent its own key and keep it in the Keychain:
+**Connect an AI agent (MCP, local):** the server has an MCP endpoint at `http://localhost:8790/mcp`. Give each agent its own key and keep it in the Keychain:
 ```
 KEY=$(python3 manage.py key add luis pi) && security add-generic-password -U -a pi -s investingview-mcp -w "$KEY" && unset KEY
 ```
 Register it in the agent's MCP config (pi: `~/.pi/agent/mcp.json`):
 ```json
-"investingview": {"url": "http://localhost:8765/mcp",
+"investingview": {"url": "http://localhost:8790/mcp",
   "headers": {"Authorization": "!echo Bearer $(security find-generic-password -s investingview-mcp -a pi -w)"}}
 ```
 Check with `pi mcp list`, then paste this into the agent: *"Use the investingview MCP server: list your tools, then draw the 2-year risk zones and the discount lines on NVDA and tell me where it trades relative to them."* Tools (16): watchlist (list, search, add, remove, set the order in one call), prices (candles incl. daily, daily closes for up to 25 symbols at once), the 4 drawing recipes (incl. many buy/sell pins in one call; a pin's hover shows exactly the agent's text, e.g. "5% → 8%"), list / delete / clear drawings, and the full drawing guide. Everything an agent changes is tagged with its name and logged.

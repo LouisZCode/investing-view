@@ -388,3 +388,7 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 **Situation:** every symbol switch jumped back to the latest 150 bars, losing the zoom / period Luis had set.
 **Solution:** (`d54a9ed`) same timeframe → keep the view: at the live edge the same bar count + right gap (NVDA 44 bars → SPY 44 bars), scrolled into history the same dates (SPY 2022 → AAPL 2022); timeframe change → latest bars as before.
 
+## OPS-002: Port clash with jobapply (opened + solved 2026-12-11, Luis)
+**Situation:** Luis couldn't run Investing View while working on jobapply: both default to port 8765; jobapply held it, Investing View was down, and the pi MCP reached jobapply.
+**Solution:** (this commit) Investing View moved to **8790** (server default, `ops/autostart.sh`, docs, `~/.pi/agent/mcp.json` URL; jobapply untouched). Tested with jobapply still running: 8765 = "Log in · Job Apply", 8790 = Investing View (login, chart, no page errors), pi MCP `connected, 16 tools` on 8790 + read-only call OK.
+

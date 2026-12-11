@@ -127,3 +127,7 @@
 ## 2026-12-08: LaunchAgent vs Desktop
 - macOS privacy (TCC) blocks programs started by launchd from reading `~/Desktop`, `~/Documents`, `~/Downloads`: the LaunchAgent's python failed with `can't open file …/server.py: [Errno 1] Operation not permitted` (exit 2, KeepAlive retries every 10 s). Terminal and pi work because Terminal was granted access. Autostart needs the code outside those folders or Full Disk Access for the interpreter.
 
+## 2026-12-11: port clash with jobapply
+- `~/GitHub/jobapply` (FastAPI) also defaults to **8765**. Whoever starts first gets the port; the other fails, and pi's `investingview` MCP silently reached jobapply instead. Investing View moved to **8790** (`PORT` env still overrides). Before picking a port: `lsof -nP -iTCP -sTCP:LISTEN`. Taken on this Mac: 8765 jobapply, 8767 + 9119 Hermes, 9223 Brave-Pi, 6505 gopeak.
+- Cookies on `localhost` are shared across ports (ports don't isolate cookies); ours is named `iv_session`, so logins in both apps don't collide.
+

@@ -4,7 +4,7 @@ session cookie (browser) or an API key (agents, header "Authorization: Bearer iv
 Agents connect through the MCP endpoint POST /mcp (API key only, tools in mcp_tools.py).
 
     python3 manage.py user add <name>   (once)
-    python3 server.py                   -> http://localhost:8765
+    python3 server.py                   -> http://localhost:8790
 """
 import http.cookies
 import json
@@ -18,7 +18,7 @@ import db
 import mcp_tools
 import pool
 
-PORT = int(os.environ.get("PORT", 8765))
+PORT = int(os.environ.get("PORT", 8790))
 STATIC = os.path.join(pool.ROOT, "static")
 COOKIE = "iv_session"
 

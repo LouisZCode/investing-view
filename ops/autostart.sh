@@ -11,7 +11,7 @@ PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PY="$(command -v python3)"
 LOG="$HOME/Library/Logs/investingview.log"
-PORT="${PORT:-8765}"
+PORT="${PORT:-8790}"
 DOMAIN="gui/$(id -u)"
 
 case "$1" in
