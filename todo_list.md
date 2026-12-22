@@ -427,3 +427,15 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 **Update 2026-12-22 (Luis):** today's list is his portfolio, so call it Portfolio; clicking the name should offer new lists with other stocks, each flexible in which elements it shows. Options: P1 lists, P2 lists + own look, P3 + notes, target price and "% since added". He chose **P2**.
 
 **Solution (2026-12-22):** (`24444e9`) `lists` + `list_items`; name menu + "Edit" panel (columns, chart elements, order, remove with Undo); agents can do the same through MCP. VIX, WTI and SPY stay in Portfolio. How it works: `ARCHITECTURE.md` §7.1. Not built: P3 (note, target price, % since added), open for later as WL-006.
+
+## FEATURE-011: Quarterly results: P/E on time, beat / miss on the diamonds (opened + solved 2026-12-22, Luis)
+
+**Situation:** Are the quarterly results and the P/E on time and reliable? Found: the P/E waited for the official SEC report (hours to 4 weeks after the release), an open chart never refreshed it, and Nasdaq (beat / miss, next date) no longer answered.
+
+**Proposal-1:** Faster SEC checks + open charts update by themselves.
+**Proposal-2:** P1 + EPS from the press release until the official report is in.
+**Proposal-3:** P2 + a results card (revenue and earnings vs last year, outlook added by the agent).
+
+**Update 2026-12-22 (Luis):** P2, plus hover with expected vs actual EPS and revenue like TradingView, and the diamond green (both beat), red (both missed) or yellow (mixed).
+
+**Solution (2026-12-22):** (`HASH`) as above; TradingView's symbol data replaces Nasdaq. How it works: `ARCHITECTURE.md` §6. **To check at the first real reports (late January 2027):** how fast TradingView shows a new result, and the P/E on the evening itself.

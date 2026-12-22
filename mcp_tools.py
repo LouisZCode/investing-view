@@ -349,7 +349,7 @@ COLUMNS = {"type": "array", "items": {"type": "string", "enum": list(db.COLS)},
 CHART = {"type": "object", "additionalProperties": False, "properties": {k: {"type": "boolean"} for k in db.SHOW},
          "description": "what the chart shows while this list is open; only the keys to change"}
 TOOLS = [
-    ("get_symbol_overview", "START HERE. Price (with delay/market state), 2-year range, P/E, last + next earnings and the person's position "
+    ("get_symbol_overview", "START HERE. Price (with delay/market state), 2-year range, P/E, last earnings (EPS + revenue vs forecast, verdict beat/mixed/miss), next earnings with forecasts and the person's position "
      "with profit, for up to 15 symbols in one call.", {"symbols": SYMS}, ["symbols"], t_overview),
     ("get_positions", "All positions of the person: shares, average cost, realized profit, and how current they are.", {}, [], t_positions),
     ("record_trades", "Save real buys/sells of one symbol (all or nothing). The chart draws marks, average and profit from them. Safe to repeat: "

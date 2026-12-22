@@ -172,23 +172,101 @@ class Drawings(Base):
         self.assertTrue(err and "limt" in msg and "limit" in msg)
 
 
+class Earnings(Base):
+    """One company from the evening of its release to the official report. Quarters end Jan/Apr/Jul/Oct."""
+    ENDS = ["2025-04-30", "2025-07-31", "2025-10-31", "2026-01-31", "2026-04-30", "2026-07-31"]
+    REL = ["2025-05-27", "2025-08-27", "2025-11-19", "2026-02-25", "2026-05-20", "2026-08-26"]
+    PAGE = """<table><tr><td>Net income per share:</td></tr><tr><td>Basic</td><td>$</td><td>1.72</td></tr>
+        <tr><td>Diluted</td><td>$</td><td>%s</td><td></td><td>$</td><td>%s</td></tr></table>"""
+
+    def setUp(self):
+        super().setUp()
+        pool._eps_cache.clear(); pool._release_cache.clear(); pool._earn_rev.clear(); pool._tv_down["until"] = 0
+        if os.path.exists(pool.EARNINGS):
+            os.remove(pool.EARNINGS)
+        self.filed, self.page, self.tv_new, self.tv_fails = 5, self.PAGE % ("1.70", "1.20"), False, False
+        for name, fn in (("_us_company", lambda s: (1, None)), ("_sec_json", self.sec), ("_sec_get", lambda u: self.page.encode()), ("_get_json", self.tv)):
+            p = mock.patch.object(pool, name, fn); p.start(); self.addCleanup(p.stop)
+
+    def sec(self, url):
+        n = self.filed
+        if "submissions" in url:
+            k = [("8-K", "2.02,9.01", d, "") for d in self.REL] + [("10-Q", "", d, e) for d, e in list(zip(self.REL, self.ENDS))[:n]]
+            return {"filings": {"recent": {"form": [x[0] for x in k], "items": [x[1] for x in k], "filingDate": [x[2] for x in k],
+                    "reportDate": [x[3] for x in k], "accessionNumber": [f"0-{i}" for i in range(len(k))], "primaryDocument": ["main.htm"] * len(k)}}}
+        if "index.json" in url:
+            return {"directory": {"item": [{"name": x} for x in ("main.htm", "R1.htm", "ex991.htm")]}}
+        start = lambda e: (dt.date.fromisoformat(e) - dt.timedelta(days=90)).isoformat()
+        return {"entityName": "Test", "units": {"USD/shares": [{"start": start(e), "end": e, "val": v, "form": "10-Q", "filed": d}
+                for e, v, d in list(zip(self.ENDS, (1.1, 1.2, 1.3, 1.4, 1.5, 1.7), self.REL))[:n]]}}
+
+    def tv(self, url, timeout=0):
+        if self.tv_fails:
+            raise OSError("timeout")
+        n = 6 if self.tv_new else 5
+        ts = lambda d: int(dt.datetime.fromisoformat(d + "T21:00:00+00:00").timestamp())
+        h = lambda act, exp: [{"FiscalPeriod": f"{2025 + i // 4}-Q{i % 4 + 1}", "Actual": act[i] if i < n else None, "Estimate": exp, "IsReported": i < n} for i in range(7)]
+        return {"earnings_fq_h": h([1, 1, 1, 3, 1, 3], 2.0), "revenues_fq_h": h([1e9, 3e9, 1e9, 3e9, 2.0001e9, 2.0001e9], 2e9),
+                "earnings_release_date": ts(self.REL[n - 1]), "earnings_release_next_date": ts((dt.date.today() + dt.timedelta(days=60)).isoformat()),
+                "earnings_release_next_time": 0, "earnings_per_share_forecast_next_fq": 2.1, "revenue_forecast_next_fq": 3e9, "fundamental_currency_code": "USD"}
+
+    def test_pe_uses_the_press_release_until_the_report_is_filed(self):
+        pool.fetch_earnings(SYM)
+        r = pool.fetch_eps(SYM)
+        self.assertEqual((r["eps"], r["release"]["date"], r["pending"]), (round(1.3 + 1.4 + 1.5 + 1.7, 4), "2026-08-26", None))
+        self.assertEqual((r["quarters"][-1]["from"], r["quarters"][-1]["end"]), ("press release", "2026-07-31"))
+        self.filed, rev = 6, pool.earnings_rev("TST")
+        pool.fetch_earnings(SYM, force=True)
+        pool._eps_cache["TST"] = (time.time() - 300, r)    # 5 min later
+        r = pool.fetch_eps(SYM)
+        self.assertEqual((r["eps"], r["release"], r["quarters"][-1].get("from")), (5.9, None, None))
+        self.assertGreater(pool.earnings_rev("TST"), rev)
+
+    def test_a_doubtful_press_release_keeps_the_old_pe(self):
+        self.page = self.PAGE % ("0.17", "0.12")            # a 10:1 split: last year's number is not the SEC's
+        pool.fetch_earnings(SYM)
+        r = pool.fetch_eps(SYM)
+        self.assertEqual((r["eps"], r["pending"], r["release"]), (5.4, "2026-08-26", None))
+
+    def test_which_number_is_the_new_quarter(self):
+        self.assertEqual(pool._pick_eps([1.95, 1.89, 5.2, 9.5], 1.95, 5.75), 1.89)          # Amazon: last year first
+        self.assertEqual(pool._pick_eps([41.19, 32.87, 4.60], 4.60, 32.93), 41.19)          # Micron: previous quarter in between
+        self.assertIsNone(pool._pick_eps([2.39, 1.33, 4.16], 0.83, 0.9))
+        self.assertEqual(pool._eps_row("<tr><td>Non-GAAP earnings per share</td></tr><tr><td>Diluted</td><td>9.99</td></tr>"
+                                       "<tr><td>Loss per common share, diluted</td><td>$</td><td>(0.12</td><td>)</td><td>(3.50%)</td></tr>"), [-0.12])
+
+    def test_colors(self):
+        self.tv_new = True
+        p = pool.fetch_earnings(SYM)["past"]
+        self.assertEqual([x["verdict"] for x in p], ["miss", "mixed", "miss", "beat", "miss", "beat"])   # 2.0001 vs 2 B = as expected
+        self.assertEqual((p[-1]["rev_result"], p[-1]["quarter"], p[-1]["surprise"]), ("in line", "Q2 2026", 50.0))
+
+    def test_result_that_is_not_out_yet_never_lands_on_the_wrong_date(self):
+        p = pool.fetch_earnings(SYM)["past"]
+        self.assertEqual((p[-1]["verdict"], p[-2]["quarter"], p[-2]["verdict"]), (None, "Q1 2026", "miss"))
+
+    def test_failing_source_keeps_saved_results(self):
+        pool.fetch_earnings(SYM)
+        self.tv_fails = True
+        r = pool.fetch_earnings(SYM, force=True)
+        self.assertEqual((r["past"][3]["verdict"], r["next"]["forecast"]), ("beat", 2.1))
+
+    def test_looks_more_often_around_a_report(self):
+        now = dt.datetime(2026, 11, 18, 21, 5, tzinfo=dt.timezone.utc).timestamp()          # Wednesday, 16:05 in New York
+        hit = {"past": [{"date": "2026-08-26", "verdict": "beat"}], "next": {"date": "2026-11-25"},
+               "sec": {"release": {"date": "2026-08-26"}, "report": {"end": "2026-07-31", "filed": "2026-08-26"}}}
+        every = lambda **k: pool._check_every({**hit, **k}, now) / 60
+        self.assertEqual((every(), every(next={"date": "2027-01-20"})), (5, 360))
+        out = {"release": {"date": "2026-11-18"}, "report": hit["sec"]["report"]}
+        self.assertEqual((every(sec=out, past=[{"date": "2026-11-18"}]), every(sec=out)), (15, 30))
+
+
 class Sources(Base):
     def test_cache_serves_old_data_when_the_source_fails(self):
         c = pool.Cache()
         self.assertEqual(c.get("k", 0, lambda: {"v": 1}), {"v": 1})
         r = c.get("k", 0, lambda: 1 / 0)
         self.assertTrue(r["v"] == 1 and "stale" in r)
-
-    def test_failing_nasdaq_keeps_saved_earnings(self):
-        far = (dt.date.today() + dt.timedelta(days=40)).isoformat()
-        old = {"id": "TST", "fetched": 0, "past": [{"date": "2026-08-26", "eps": 2.22, "forecast": 2.09}], "next": {"date": far, "estimated": True}}
-        with open(pool.EARNINGS, "w") as f:
-            json.dump({"TST": old}, f)
-        sec = {"filings": {"recent": {"form": ["8-K"], "items": ["2.02"], "filingDate": ["2026-08-26"]}}}
-        with mock.patch.object(pool, "_us_company", lambda s: (1, None)), mock.patch.object(pool, "_sec_json", lambda u: sec), \
-                mock.patch.object(pool, "_nasdaq", side_effect=OSError("timeout")):
-            r = pool.fetch_earnings(SYM)
-        self.assertEqual((r["past"][0]["eps"], r["next"]["date"], r["partial"]), (2.22, far, True))
 
     def test_page_never_waits_for_earnings(self):
         with mock.patch.object(pool, "fetch_earnings", lambda s: time.sleep(1)):

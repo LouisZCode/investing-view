@@ -160,7 +160,7 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._json({"drawings": db.get_drawings(user["id"], sid, "agent"), "rev": db.agent_rev(user["id"], sid)})
                 return self._json(db.get_drawings(user["id"], sid))
             if url.path == "/api/drawings/rev":            # live refresh: the chart polls this every 2 s
-                return self._json({"rev": db.agent_rev(user["id"], known_symbol(q.get("id", ""))), "trades": db.trade_rev(user["id"]),
+                return self._json({"rev": db.agent_rev(user["id"], known_symbol(q.get("id", ""))), "trades": db.trade_rev(user["id"]), "earnings": pool.earnings_rev(q.get("id", "")),
                                    "lists": db.lists_rev(user["id"])})
             if url.path == "/api/positions":               # all positions; with ?id= also that symbol's trades
                 sid = known_symbol(q["id"]) if q.get("id") else None
@@ -267,8 +267,8 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def scheduler():
-    """Daily database backup + earnings calendar + EPS refresh: 10 s after start, then hourly. Each pass only hits the network for
-    what is due: calendar older than 24 h, a passed earnings date (result), or a pending 10-Q (every 6 h)."""
+    """Daily database backup + earnings and EPS: 10 s after start, then every 5 min. Each pass only hits the network
+    for what is due (`pool._check_every`: 5 min around a report date, 6 h in quiet weeks)."""
     time.sleep(10)
     log = lambda m: print(time.strftime("%H:%M ") + m, flush=True)
     while True:
@@ -276,8 +276,8 @@ def scheduler():
             try:
                 job()
             except Exception as e:                        # one failed pass must not end the scheduler for good
-                log(f"[schedule] failed, next try in 1 h: {e}")
-        time.sleep(3600)
+                log(f"[schedule] failed, next try in 5 min: {e}")
+        time.sleep(300)
 
 
 if __name__ == "__main__":

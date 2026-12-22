@@ -31,6 +31,8 @@ Rules behind it:
 3. **You and your agent use the same functions** (`db.py`, `portfolio.py`, `pool.py`), so both see the same data. An open page picks up agent changes within about 2 s.
 4. **No tool places orders.** Trades are only recorded.
 
+**Quarterly results** (§6 Earnings): the SEC notice of a release is seen within ~5 min → the P/E moves on the press release at once ("PR") → TradingView adds beat / miss (diamond green / yellow / red) → the official SEC report replaces the press release number.
+
 ## 2. Big picture
 
 ```mermaid
@@ -58,7 +60,7 @@ flowchart LR
         Y["Yahoo Finance<br/>chart API"]
         TG["Tradegate<br/>refresh.php"]
         SEC["SEC EDGAR<br/>companyconcept (EPS)<br/>submissions (8-K dates)"]
-        NQ["Nasdaq api<br/>next date + results"]
+        TV["TradingView symbol data<br/>EPS + revenue vs expected,<br/>next date"]
     end
 
     UI -- "POST /api/login (cookie)" --> API
@@ -70,9 +72,9 @@ flowchart LR
     PF --> DB
     POOL -- "candles + quotes + pre/post" --> Y
     POOL -- "real-time last price (ISIN)" --> TG
-    POOL -- "diluted EPS, quarterly; earnings dates" --> SEC
-    POOL -- "next earnings date, last 4 results" --> NQ
-    SCHED["scheduler thread<br/>(hourly, in server.py)"] --> POOL
+    POOL -- "diluted EPS; releases (8-K) + press releases" --> SEC
+    POOL -- "results, forecasts, next date" --> TV
+    SCHED["scheduler thread<br/>(every 5 min, in server.py)"] --> POOL
     POOL -- "symbol catalog, watched symbols" --> DB
     POOL -- "earnings calendar" --> DATA
     API -- "auth + per-user data" --> DB
@@ -137,12 +139,12 @@ flowchart LR
 | GET | `/api/quotes?list=` | quotes of all symbols on **this user's** lists | symbols of `list` at most 10 s old, the others 60 s (`pool.COLD_AGE`), so more lists don't multiply the load on Yahoo |
 | GET | `/api/quote?id=<id>` | one quote (same fields) or `{id, backoff: s}` | **fast lane (UI-006)**: the chart polls its symbol every 1 s while the tab is visible; shared 1 s cache per symbol; an answer with an older trade time than the one served is dropped; a Yahoo 429 pauses the fast lane 5 min (the 10 s list poll keeps running) |
 | GET | `/api/settings` | this user's settings or `{}` | |
-| GET | `/api/fundamentals?id=<id>` | `{eps, quarters[{end, eps}], entity, concept, source, pending}` or `{eps: null, reason}` | trailing-12-month diluted EPS from SEC EDGAR, cached 12 h in memory (6 h while `pending`) |
-| GET | `/api/earnings?id=<id>` | `{past[{date, eps?, forecast?, surprise?, quarter?}], next{date, estimated, when, forecast, quarter} \| null, fetched, refreshing?}` | **answers at once** from `data/earnings.json`; when due it refreshes in the background (`refreshing: true` → the page asks again after 4 s) |
+| GET | `/api/fundamentals?id=<id>` | `{eps, quarters[{end, eps, from?}], entity, concept, source, release, pending}` or `{eps: null, reason}` | trailing-12-month diluted EPS. `release` = `{date, url}`: the last quarter comes from the press release; `pending` = date of a release whose EPS could not be read safely (P/E is one quarter old) |
+| GET | `/api/earnings?id=<id>` | `{past[{date, quarter?, eps?, forecast?, surprise?, eps_result, rev?, rev_forecast?, rev_surprise?, rev_result, verdict}], next{date, estimated, when, forecast, rev_forecast} \| null, currency, sec, fetched, rev, refreshing?}` | **answers at once** from `data/earnings.json`; when due it refreshes in the background, and `rev` moves when something changed |
 | POST | `/api/settings` | `{ok:true}` | body = full settings object; must be a JSON object |
 | GET | `/api/drawings?id=<id>` | this user's own drawings (layer `user`) or `[]` | id must be in the symbol catalog |
 | GET | `/api/drawings?id=<id>&layer=agent` | `{drawings, rev}` | all agents' drawings for the symbol + the layer revision |
-| GET | `/api/drawings/rev?id=<id>` | `{rev, trades, lists}` | `rev` = id of the newest agent drawing event, `trades` = of the newest trade / position event, `lists` = of the newest list change; the chart polls it every 2 s |
+| GET | `/api/drawings/rev?id=<id>` | `{rev, trades, lists, earnings}` | `rev` = id of the newest agent drawing event, `trades` = of the newest trade / position event, `lists` = of the newest list change, `earnings` = `pool.earnings_rev` (last change of this symbol's earnings or EPS); the chart polls it every 2 s |
 | POST | `/api/drawings?id=<id>` | browser: `{ok:true}`; agent key: `{rev, clean}` | body = whole array. **Browser** → its `user` layer (`[]` deletes the row). **Agent key** → that agent's own set in the `agent` layer (its drawings not in the body are deleted, other agents' stay; missing `id` → `ag_…`, `group` forced to `agent:<key label>`). An agent asking for `layer=user` → 400 |
 | POST | `/api/drawings/patch?id=<id>` | `{rev, clean}` | body `{upsert: [drawings], delete: [ids], rev}`, agent layer only. Browser: edit/delete any agent drawing (no new ones); agent: only its own group. `clean` = nobody else changed the layer since `rev` |
 | POST | `/mcp` | JSON-RPC answer (or a batch); `202` without body for notifications only | **MCP for agents** (streamable HTTP, plain JSON, no stream). **API key only** (`Bearer iv_…`; cookies ignored → a web page can't drive it); a browser `Origin` other than localhost → 403 (DNS-rebinding guard); no/bad key → 401 JSON-RPC error. Tools in `mcp_tools.py`, see §11 |
@@ -270,16 +272,20 @@ Example agent buy pin (the main use: every buy/sell with how it changed the expo
 1. Skip tickers with `.` `^` `=` `-` (Xetra, indices, futures, FX, crypto) → `reason`.
 2. Ticker → CIK via `sec.gov/files/company_tickers.json` (cached 24 h).
 3. `companyconcept/CIK…/us-gaap/EarningsPerShareDiluted` (fallback `…Basic`).
-4. `_quarterly_eps`: ~90-day facts = quarters; Q4 = fiscal-year fact − 9-month YTD fact. Facts applied oldest filing first, so restated (split-adjusted) values win.
+4. `_quarterly_eps`: ~90-day facts = quarters; Q4 = fiscal-year fact − 9-month YTD fact (so a Q4 can be a few cents off). Facts applied oldest filing first, so restated (split-adjusted) values win.
 5. TTM EPS = sum of the last 4 quarters (must span ≤ 300 days). Negative = loss-making.
-6. SEC requires a User-Agent with a real email: taken at runtime from the local `git config user.email` (never in the repo), or `IV_SEC_UA`.
+6. **Released, but the 10-Q / 10-K is not filed yet** (`_newer_release`: release > 70 days after the last quarter end): `_release_eps` reads the GAAP "diluted" row of the press release (exhibit 99.1 of the 8-K). `_pick_eps` accepts a number only when last year's quarter (or the previous one) stands next to it as the SEC has it; that also finds the right column (Amazon prints last year first) and stops after a stock split. Accepted → `release` ("PR" in the column header); doubtful → `pending` (⏳), P/E unchanged.
+7. In-memory cache (`_eps_due`): 12 h; again at once for a new release; every ~4 min while a filed report's numbers are not in the SEC's data yet; every 15 min for 2 days while `pending`. An SEC error keeps the last value.
+8. SEC requires a User-Agent with a real email: taken at runtime from the local `git config user.email` (never in the repo), or `IV_SEC_UA`.
 
-### Earnings calendar + schedule (`fetch_earnings`, `refresh_all`, `server.scheduler`)
-- `past`: SEC `submissions` → every 8-K with item **2.02** (earnings release) = date. Nasdaq `earnings-surprise` adds EPS / consensus / surprise % to the last 4 (matched to the SEC date ±3 days). Nasdaq EPS is **adjusted**; the P/E stays on SEC GAAP.
-- `next`: Nasdaq `analyst/<sym>/earnings-date` text → date, `estimated`, `when`, consensus forecast. No answer → last year's date + 52 weeks (`estimated`, `basis`). **A failure never overwrites saved results**; after one, Nasdaq is left alone for 1 h (6 s timeout).
-- Saved in `data/earnings.json` (cache, gitignored). Stale when older than 24 h, or hourly once `next.date` has passed (to pick up the result and the following date).
-- `fetch_eps` adds `pending` = the latest earnings date when it is > 70 days after the latest SEC quarter end (company reported, 10-Q not filed yet) → EPS re-checked every 6 h instead of 12 h.
-- `server.scheduler()`: daemon thread, first pass 10 s after start, then hourly: `refresh_all` = `fetch_earnings` + `fetch_eps` for every watchlist symbol (0.3 s apart). Cached calls cost nothing; the network is hit only when due. Logs `[schedule]` lines for pending 10-Qs. Runs only while the server runs (OPS-001).
+### Earnings + schedule (`fetch_earnings`, `refresh_all`, `server.scheduler`)
+- **Dates:** SEC `submissions` → 8-K with item **2.02** = a release (`_sec_filings`; the first time also the archive files of the last 6.5 years). `_quarter_releases`: per quarterly report the last release before it (an earlier one is a warning, not the results).
+- **Results:** `scanner.tradingview.com/symbol` (`_tradingview`, no key) → `earnings_fq_h` / `revenues_fq_h` = actual + expected per quarter (~6 years), next date + forecasts. `_results` lays them on the SEC dates backwards from the release both know, so a missing new result never lands on the wrong date. Asked once a day, and while a new release has no result yet. Failure → 15 min pause, saved results stay.
+- **Verdict** (`_judge`): per metric beat / miss / in line, compared as shown on screen (`shown`: cents, 4 digits of revenue). Both beat (or one in line) = `beat`, both missed (or one in line) = `miss`, one of each = `mixed`.
+- **`next.estimated`** = no time of day yet, i.e. the company has not announced it. No date at all → last year's + 52 weeks.
+- **How often the SEC is asked** (`_check_every`, per company): 5 min within ±10 days of the expected date while the SEC is open (Mon-Fri 6-22 New York; 1 h otherwise) · 15 min right after a release until beat / miss is in (2 days) · 30 min until the official report is filed · else 6 h.
+- `server.scheduler()`: daemon thread, 10 s after start, then every 5 min: `fetch_earnings` + `fetch_eps` for every watched symbol; what is not due costs nothing. Runs only while the server runs; it catches up after a start.
+- TradingView's EPS is mostly **adjusted** (sometimes GAAP, e.g. META Q3 2026); the P/E always stays on **GAAP** from the SEC / press release.
 
 ### `fetch_quote(sym)` (per symbol, every ≤10 s via `fetch_all_quotes`)
 1. Yahoo `1m`, `range=1d`, `includePrePost=true`.
@@ -325,9 +331,9 @@ loops:    1 s     pollFast      price of the chart's symbol
 | `chart.subscribeClick` | armed drawing tool or `hoveredObjectId` starting with `lwcd:` → it's a drawing click, close the panel; else `param.hoveredSeries` → candles or MA → `openPanel`; empty space → close |
 | `drawings` (`DrawingManager`) | the drawing engine on the candle series (`bars` getter, magnet off). Mouse/keys built in: click to place an armed tool, drag anchors, Delete removes, Escape cancels. **No toolbar yet**; arm a tool from the console: `iv.drawings.setTool("trend-line")` |
 | `fetchEPS` + `applyEPS` / `renderPE()` | P/E column: labels at round multiples (5x, 10x, 15x… or 1x steps when zoomed in) placed with `candles.priceToCoordinate(pe × eps)`; badge for the current price (candle color) and the crosshair (grey); "loss" / "n/a" + tooltip reason otherwise. Read-only: changes nothing on the chart. Repaints on rAF while visible + every 500 ms (rAF pauses in background tabs), only when the scale/price/crosshair changed |
-| P/E header note | `Jul '26` = month of the last SEC quarter used; `⏳` + tooltip when `pending` |
-| `fetchEarnings` (applied in `select`) / `setEarningsMarkers()` | maps each `past` date to a bar (intraday = first bar of that day, 1W/1M = the bar containing it) → `eByTime` (bar time → releases). `renderLegend` appends `E <date> · EPS a vs f est. (+s%)` when the crosshair is on that bar |
-| `renderE()` (HTML layer `#elayer` over the chart) | orange **diamonds with "E"** on a strip 10 px above the date axis, x = `timeToCoordinate(bar)`; tooltip = result. The next date = dashed diamond, x by average bar spacing (`nextX`). Repaints only when the visible range / size changes |
+| P/E header note | `Jul '26` = month of the last quarter used; `PR` = from the press release; `⏳` = reported, but not readable safely (also in the list's P/E column) |
+| `fetchEarnings` (applied in `select`) / `setEarningsMarkers()` / `reloadEarnings` | maps each `past` date to a bar (intraday = first bar of that day, 1W/1M = the bar containing it) → `eByTime` (bar time → releases); the legend shows the result of the hovered bar. `reloadEarnings` = the 2 s revision poll saw a change: earnings, P/E and position panel update in the open chart |
+| `renderE()` (HTML layer `#elayer` over the chart) | **diamonds with "E"** on a strip 10 px above the date axis: **green = EPS and revenue beat, red = both missed, yellow = one of each or no data** (several in one 1M candle: their color if they agree). Hover → box `#etip` (`eTip`: actual, expected, beat / miss %; `nextBox`: forecasts). The next date = dashed diamond, x by average bar spacing (`nextX`). Repaints only when the visible range / size changes |
 | `renderNextHeader()` | next date as text after the company name ("E Jan 27 '27 (est.)") |
 | "+" search (WL-001) | "+" in the watchlist header → search box; typing → 250 ms debounce → `/api/search` (stale answers dropped via `searchSeq`); ↑/↓ + Enter or click → `POST /api/watchlist/add` → append, open the chart, poll quotes. Already-listed results show "✓ in list" and just open the chart. Escape closes |
 | drag to reorder (WL-003) | mousedown on a row + move > 5 px = drag (row follows the mouse, see-through; blue line = drop spot; auto-scroll near the edges; Escape cancels); less = normal click = open chart (`justDragged` swallows the click after a drag). On drop: local reorder at once + `POST /api/watchlist/move`; on error the list is reloaded. `renderWatchlist` skips while dragging (quotes poll) |
@@ -378,7 +384,8 @@ loops:    1 s     pollFast      price of the chart's symbol
 | Market | Source | Freshness |
 |---|---|---|
 | US stocks/ETFs (incl. pre/post) | Yahoo | ≈ live (0–1 min) |
-| EPS for the P/E column (US-listed companies) | SEC EDGAR | as filed: a quarter appears once its 10-Q/10-K is filed (weeks after the earnings call) |
+| EPS for the P/E column (US-listed companies) | SEC EDGAR | ~10 min after the 8-K when its press release is readable, else when the 10-Q/10-K is filed (same evening to 4 weeks) |
+| Beat / miss, forecasts, next date | TradingView symbol data | checked every 15 min after a release; its own delay is not measured yet |
 | FX, crypto | Yahoo | ≈ live |
 | German ETFs with `live` | Tradegate (price) + Yahoo `.DE` (candles) | price real-time; candles ~15 min delayed |
 | `^VIX` | Yahoo | ~15 min delayed (no free real-time found) |
@@ -461,7 +468,7 @@ flowchart LR
         API["/api/* (browser)"]
     end
     DB[("data/iv.db<br/>lists · trades · positions<br/>drawings(layer) · api_keys")]
-    POOL["pool.py<br/>Yahoo · SEC · Nasdaq"]
+    POOL["pool.py<br/>Yahoo · SEC · TradingView"]
     UI["Browser chart"]
 
     LLM -- "HTTP + Authorization: Bearer iv_…" --> MCP
@@ -550,3 +557,4 @@ Tool errors return MCP `isError: true` with one plain sentence the LLM can act o
 | 2026-12-11 | Menu bar app (OPS-001) | `6108c5b` | `/Applications/Investing View.app` (Swift, `NSStatusItem`, no Dock icon): launch = server + chart, Quit = server off; one-time Desktop prompt instead of Full Disk Access. Tested: start via app (server = child of the app), Quit frees the port, relaunch, server killed → app restarts it on Open, hand-started server kept on Quit, pi MCP connected. Replaces `ops/autostart.sh` (LaunchAgent, blocked by TCC) |
 | 2026-12-22 | Audit: reliability, positions, clearer chart, MCP v3, speed (AUDIT-001) | `148eba1` | `trades` + `positions` tables, `portfolio.py`, `/api/health` `/api/positions` `/api/range`; in-memory candle cache with last-good fallback; earnings in the background; freshness shown; daily backups; trade marks + average line computed from trades; colors with one meaning; tests |
 | 2026-12-22 | Several lists, each with its own look (WL-004) | `24444e9` | `lists` + `list_items` (old `watchlist` copied once into "Portfolio"); all watchlist routes and MCP tools take a list; columns and chart elements per list; `/api/lists*`, `/api/columns`; quotes of lists off screen every 60 s; MCP `create_list`, `update_list`, `remove_list` |
+| 2026-12-22 | Quarterly results: fast P/E, beat / miss colors (FEATURE-011) | `HASH` | press release EPS (`_release_eps`), TradingView results instead of Nasdaq, checks every 5 min around a report, `earnings` revision in `/api/drawings/rev`, `#etip` hover box |

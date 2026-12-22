@@ -140,10 +140,12 @@ def overview(sym, position=None):
     out["range_2y"] = part("2-year range", lambda: price_range(sym, last))
     e = part("P/E", lambda: pool.fetch_eps(sym)) or {}
     out["pe"] = {"pe": round(last / e["eps"], 1) if last and e["eps"] > 0 else None, "eps_ttm": e["eps"], "quarter": e["quarters"][-1]["end"],
-                 "newer_report_not_filed": bool(e.get("pending"))} if e.get("eps") else None
+                 "from_press_release": bool(e.get("release")),
+                 "newer_results_not_included": e.get("pending")} if e.get("eps") else None
     er = part("earnings", lambda: pool.get_earnings(sym)) or {}
     done = [x for x in er.get("past", []) if x.get("eps") is not None]
-    out["earnings"] = {"next": er.get("next"), "last": done[-1] if done else None} if er.get("past") or er.get("next") else None
+    out["earnings"] = {"next": er.get("next"), "last": done[-1] if done else None,
+                       "last_8": " ".join(x.get("verdict") or "?" for x in done[-8:]) or None} if er.get("past") or er.get("next") else None
     if position:
         out["position"] = {**position, **worth(position, last)}
     else:
@@ -175,7 +177,8 @@ def columns(syms):
             except Exception:
                 return {}
         nxt = part(lambda: pool.get_earnings(s)).get("next") or {}
-        return s["id"], {"high": part(lambda: price_range(s)).get("high"), "eps": part(lambda: pool.fetch_eps(s)).get("eps"),
+        e = part(lambda: pool.fetch_eps(s))
+        return s["id"], {"high": part(lambda: price_range(s)).get("high"), "eps": e.get("eps"), "pending": e.get("pending"),
                          "next": nxt.get("date"), "estimated": bool(nxt.get("estimated"))}
     with ThreadPoolExecutor(max_workers=5) as ex:
         return dict(ex.map(one, syms))

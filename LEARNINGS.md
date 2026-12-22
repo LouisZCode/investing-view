@@ -151,6 +151,14 @@
 - On macOS 26+ menu bar items have no per-app windows in `CGWindowListCopyWindowInfo`, so a script can't check whether a status item is visible; ask the person (and without Screen Recording permission `screencapture` fails).
 - "Menu bar" for Luis can mean the Dock: confirm with a screenshot before building.
 
+## 2026-12-22: quarterly results
+- **How long the official report takes after the release** (72 quarters, 9 companies): 50 within a day; SOFI and DELL 1-4 weeks every time; NVDA usually the same evening, but 22 days for Oct 2026; MU and PLTR sometimes 9-15 days.
+- The press release (8-K exhibit 99.1) has the GAAP diluted EPS. Replayed on 120 past releases with what the SEC had filed before: no wrong pick, 11 held back (8 of them TSLA: no readable table). Column order differs: Amazon prints last year first.
+- `scanner.tradingview.com/symbol?symbol=NASDAQ:NVDA&fields=earnings_fq_h,revenues_fq_h` works from Python without a key; an unknown `exchange:ticker` answers `null`. The fiscal label is TradingView's (NVDA's Oct 2026 quarter = "2026-Q3", MSFT's Sep 2026 = "2027-Q1").
+- Sources disagree on EPS: META Q3 2026 = 3.83 vs 6.54 (TradingView, GAAP with a one-time cost) or 7.40 vs 6.52 (Nasdaq, adjusted). We show TradingView's.
+- Yahoo's fundamentals and quoteSummary endpoints answer 429 or empty without a session; Nasdaq is no longer used.
+- SEC `submissions`: ask with `Accept-Encoding: gzip` (150 KB -> 25 KB); older filings are in extra files (META's recent file starts in 2024).
+
 ## 2026-12-22: lists
 - **Hiding is not deleting:** the page saves agent drawings by comparing the chart with its last copy. Anything taken off the chart must also leave that copy (`agent.snap`), or the next save deletes it in the database.
 - The menu bar app serves the working folder: a half-done `index.html` is live at once, and any `manage.py` call runs migrations on the real database. Build bigger changes in a copy (`rsync` without `.git` and `data`) and stop the app before copying back.
