@@ -383,7 +383,7 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 **Proposal-1:** Local gitignored `trades.json` (one list, all symbols: date, symbol, side, qty, price, fees, portfolio value at that time). The chart shows buy/sell arrows (Lightweight Charts series markers) with a tooltip; a small panel shows position, average cost and PnL.
 **Proposal-2:** Same, but imported from the broker's CSV export instead of entered by hand / by the LLM.
 
-**Solution (2026-12-22):** (`HASH`) `trades` + `positions` tables instead of a file; agents fill them (`record_trades`, `set_position`), the existing pins were imported once. Marks, average line and profit panel are computed from them. FIFO, because it matches the broker's average. Not built: % of the portfolio at the moment of each trade.
+**Solution (2026-12-22):** (`148eba1`) `trades` + `positions` tables instead of a file; agents fill them (`record_trades`, `set_position`), the existing pins were imported once. Marks, average line and profit panel are computed from them. FIFO, because it matches the broker's average. Not built: % of the portfolio at the moment of each trade.
 
 ## UI-001: Watchlist colors vs inverted candle colors (opened 2026-12-04, Agent)
 
@@ -392,7 +392,7 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 **Proposal-1:** Watchlist colors follow `settings.json` candle colors.
 **Proposal-2:** Keep the standard watchlist colors (separate setting).
 
-**Solution (2026-12-22):** (`HASH`) P1: watchlist colors follow the candle colors; switch in the candle panel ("Watchlist: like candles / green = up").
+**Solution (2026-12-22):** (`148eba1`) P1: watchlist colors follow the candle colors; switch in the candle panel ("Watchlist: like candles / green = up").
 
 ## PERF-001: `data/` cache is write-only (opened 2026-12-04, Agent)
 
@@ -401,7 +401,7 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 **Proposal-1:** Serve from cache when younger than N seconds (1m: 30 s, 1h: 5 min, 1W/1M: 1 h).
 **Proposal-2:** Incremental: load cache, fetch only the tail, merge.
 
-**Solution (2026-12-22):** (`HASH`) in-memory cache on the server (last good answer kept) and in the page; candle files are no longer written.
+**Solution (2026-12-22):** (`148eba1`) in-memory cache on the server (last good answer kept) and in the page; candle files are no longer written.
 
 ## DATA-004: Unofficial endpoints can break (opened 2026-12-04, Agent)
 
@@ -410,8 +410,8 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 **Proposal-1:** Health check in `python3 pool.py` (already prints a table) + a visible error badge in the UI per symbol.
 **Proposal-2:** Fallback source per market (e.g. Coinbase for crypto, Finnhub/Alpaca free tier for US stocks).
 
-**Solution (2026-12-22):** (`HASH`) P1: old or delayed prices are marked in the page, failed sources keep the last good value, the menu bar app checks `/api/health`. A second source per market (P2) is not built.
+**Solution (2026-12-22):** (`148eba1`) P1: old or delayed prices are marked in the page, failed sources keep the last good value, the menu bar app checks `/api/health`. A second source per market (P2) is not built.
 
 ## AUDIT-001: Deep audit: information, position, visuals, MCP, speed (opened + solved 2026-12-22, Luis)
 **Situation:** Luis asked for an audit of everything, with focus on nice visuals and fast information when he buys or sells. Found: Nasdaq hangs for non-browser clients (30 s per US stock, and saved earnings were overwritten with blanks), old prices shown without a warning, new week drawn into last week's candle, summer hours 1 h off, one NaN price hid all drawings of a symbol, red with five meanings, no position data, 16 h outage on 2026-12-16 with nothing visible.
-**Solution:** (`HASH`) Luis chose all five proposals: P1 reliability, P2 position panel, P3 clearer chart, P4 MCP v3, P5 speed. Tested with `tests/test_core.py` and in the browser on a copy of the database. Later options: Yahoo WebSocket for the whole watchlist, library updates (charts 5.4.0, drawing 0.12.2 with a breaking rename).
+**Solution:** (`148eba1`) Luis chose all five proposals: P1 reliability, P2 position panel, P3 clearer chart, P4 MCP v3, P5 speed. Tested with `tests/test_core.py` and in the browser on a copy of the database. Later options: Yahoo WebSocket for the whole watchlist, library updates (charts 5.4.0, drawing 0.12.2 with a breaking rename).
