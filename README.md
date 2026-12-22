@@ -18,6 +18,12 @@ Moving averages: **SMA 50 / SMA 200** (on by default) and **EMA 20 / EMA 50** (o
 
 **Customize the look:** click a candle or a moving-average line (or its name in the legend) to open a small panel: candles = up/down color, lines = color + thickness. Every change applies instantly and auto-saves to your account, so it survives restarts and browser changes.
 
+**Your position:** under the watchlist: profit, shares × average cost, worth now, place in the 2-year range, P/E, next earnings and the total of all positions. On the chart: white ▲ = you bought in that candle, grey ▼ = you sold (hover for shares and price), dashed white line = your average. Trades come from your agents (`record_trades`) and are computed first in, first out. "Trades N" in the top bar hides them.
+
+**Is this price fresh?** Top right: *Live*, *Delayed 15 min*, *Closed* or *⚠ Old price*. Rows without an update for 45 s go grey.
+
+**Keys:** ↑ / ↓ = previous / next symbol, 1–4 = timeframe.
+
 **P/E column:** right of the price axis, for US stocks: P/E = price ÷ earnings per share of the last 4 quarters (SEC filings). Labels at 5x, 10x, 15x…, a badge for the current price and one that follows the cursor. Hover the "P/E" header for the EPS and quarter used. ETFs/FX/crypto show "n/a", loss-making companies "loss".
 
 **Earnings:** an orange **◆E** diamond right above the dates for each earnings release (hover it: reported EPS vs forecast, surprise %). The next date sits after the company name ("E Jan 27 '27 (est.)") and as a dashed diamond in the future area. While the server runs, a background job refreshes earnings dates hourly when due and re-checks the P/E after each earnings release. The P/E header shows the quarter it is based on ("Jul '26"); ⏳ = the company reported, but the official SEC filing is not in yet.
@@ -47,7 +53,7 @@ Register it in the agent's MCP config (pi: `~/.pi/agent/mcp.json`):
 "investingview": {"url": "http://localhost:8790/mcp",
   "headers": {"Authorization": "!echo Bearer $(security find-generic-password -s investingview-mcp -a pi -w)"}}
 ```
-Check with `pi mcp list`, then paste this into the agent: *"Use the investingview MCP server: list your tools, then draw the 2-year risk zones and the discount lines on NVDA and tell me where it trades relative to them."* Tools (16): watchlist (list, search, add, remove, set the order in one call), prices (candles incl. daily, daily closes for up to 25 symbols at once), the 4 drawing recipes (incl. many buy/sell pins in one call; a pin's hover shows exactly the agent's text, e.g. "5% → 8%"), list / delete / clear drawings, and the full drawing guide. Everything an agent changes is tagged with its name and logged.
+Check with `pi mcp list`, then paste this into the agent: *"Use the investingview MCP server: list your tools, then draw the 2-year risk zones and the discount lines on NVDA and tell me where it trades relative to them."* Tools (22): `get_symbol_overview`, positions and trades, watchlist (list, search, add, remove, set the order in one call), prices (candles incl. daily, daily closes for up to 25 symbols at once), the 4 drawing recipes (incl. many buy/sell pins in one call; a pin's hover shows exactly the agent's text, e.g. "5% → 8%"), list / delete / clear drawings, and the full drawing guide. Everything an agent changes is tagged with its name and logged.
 
 **Draw the recipes from the terminal** (the same code the MCP tools use; shows up on the open chart within ~2 s):
 ```

@@ -151,3 +151,10 @@
 - On macOS 26+ menu bar items have no per-app windows in `CGWindowListCopyWindowInfo`, so a script can't check whether a status item is visible; ask the person (and without Screen Recording permission `screencapture` fails).
 - "Menu bar" for Luis can mean the Dock: confirm with a screenshot before building.
 
+## 2026-12-22: audit
+- **Nasdaq (`api.nasdaq.com`) hangs for Python and curl** (even with browser headers) while a real browser gets an answer in 0.2 s. So: short timeout, 1 h pause after a failure, never overwrite saved results with an empty answer, estimate the next date from last year's (+ 52 weeks).
+- **Average cost depends on the method.** FIFO matches the broker's average closely; the running average is far off after partial sells. Always FIFO here.
+- `json.dumps` writes `NaN`, which `JSON.parse` in the browser refuses: one bad number hid every agent drawing of a symbol. NaN / Infinity are now refused on the way in and never sent out.
+- **Time offset per date, not per page:** one fixed offset showed July bars 1 h early in December. In October one local hour repeats (FX, crypto) and must be merged, or the chart rejects the data.
+- 2026-12-16 22:30 to 12-17 14:13: the server kept running but could not open its database or pages (cause not proven; a lost macOS Desktop permission fits). A process that runs is not a process that works: check `/api/health`.
+- Series markers hover: `param.hoveredObjectId` = the marker's `id`.

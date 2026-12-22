@@ -136,13 +136,6 @@ Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add
 
 **Update 2026-12-08 (Luis):** Direction changed: agents connect through an MCP server **per user** (read that user's watchlist, draw for them). Continued in MCP-001 + DRAW-002.
 
-## FEATURE-008: Trade markers, position size and PnL (opened 2026-12-04, Luis)
-
-**Situation:** Mark exactly when/where Luis bought or sold, to see how he is doing: per trade the date, price, quantity, amount, **% of the portfolio at that moment**, and **PnL** (per trade + running, realized/unrealized).
-
-**Proposal-1:** Local gitignored `trades.json` (one list, all symbols: date, symbol, side, qty, price, fees, portfolio value at that time). The chart shows buy/sell arrows (Lightweight Charts series markers) with a tooltip; a small panel shows position, average cost and PnL.
-**Proposal-2:** Same, but imported from the broker's CSV export instead of entered by hand / by the LLM.
-
 ## FEATURE-002: Add/search symbols in the app (opened 2026-12-04, Luis)
 
 **Situation:** The watchlist is edited by hand in `watchlist.json`. Luis wants each person to add/search symbols in the UI later ("another day").
@@ -157,13 +150,6 @@ Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add
 **Situation:** MA periods are fixed (SMA 50/200, EMA 20/50). Offered as an optional panel field; Luis didn't pick it yet.
 
 **Proposal-1:** Add a "Period" number field to the MA panel, saved in `settings.json`.
-
-## UI-001: Watchlist colors vs inverted candle colors (opened 2026-12-04, Agent)
-
-**Situation:** Luis's candles are up = red, down = green, but the watchlist Chg%/Ext still use green = up, red = down. Asked, not answered yet.
-
-**Proposal-1:** Watchlist colors follow `settings.json` candle colors.
-**Proposal-2:** Keep the standard watchlist colors (separate setting).
 
 ## DATA-001: VIX only ~15 min delayed (opened 2026-12-04, Agent)
 
@@ -184,20 +170,6 @@ Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add
 
 **Proposal-1:** Build the missing 1m candles from Tradegate ticks while the page is open.
 **Proposal-2:** Use L&S intraday line data to fill the gap.
-
-## DATA-004: Unofficial endpoints can break (opened 2026-12-04, Agent)
-
-**Situation:** Yahoo, Tradegate (and L&S) are website-internal endpoints. Any change breaks the app silently.
-
-**Proposal-1:** Health check in `python3 pool.py` (already prints a table) + a visible error badge in the UI per symbol.
-**Proposal-2:** Fallback source per market (e.g. Coinbase for crypto, Finnhub/Alpaca free tier for US stocks).
-
-## PERF-001: `data/` cache is write-only (opened 2026-12-04, Agent)
-
-**Situation:** `fetch_candles` writes `data/<id>_<tf>.json` but never reads it. Every chart switch refetches everything from Yahoo (1h = 2 years of bars).
-
-**Proposal-1:** Serve from cache when younger than N seconds (1m: 30 s, 1h: 5 min, 1W/1M: 1 h).
-**Proposal-2:** Incremental: load cache, fetch only the tail, merge.
 
 ## TEST-001: Post-market tag not verified live (opened 2026-12-04, Agent)
 
@@ -404,3 +376,42 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 
 **Solution:** (`6108c5b`) `ops/install_app.sh` + `ops/menubar/InvestingView.swift` → `/Applications/Investing View.app`: launching it starts the server and opens the chart, the 📈 menu has Open / status / Restart Server / Open Log / Quit, Quit stops the server; a hand-started server is used and left alone. One-time Desktop prompt (Luis allowed) instead of Full Disk Access. `ops/autostart.sh` removed. Pinned in Luis's Dock (2026-12-11, "working perfectly"); optional later: make it a normal Dock app (running dot + right-click Quit). Tested: server runs as the app's child, Quit frees the port, relaunch, killed server restarts on Open, hand-started server survives Quit, pi MCP connected.
 
+## FEATURE-008: Trade markers, position size and PnL (opened 2026-12-04, Luis)
+
+**Situation:** Mark exactly when/where Luis bought or sold, to see how he is doing: per trade the date, price, quantity, amount, **% of the portfolio at that moment**, and **PnL** (per trade + running, realized/unrealized).
+
+**Proposal-1:** Local gitignored `trades.json` (one list, all symbols: date, symbol, side, qty, price, fees, portfolio value at that time). The chart shows buy/sell arrows (Lightweight Charts series markers) with a tooltip; a small panel shows position, average cost and PnL.
+**Proposal-2:** Same, but imported from the broker's CSV export instead of entered by hand / by the LLM.
+
+**Solution (2026-12-22):** (`HASH`) `trades` + `positions` tables instead of a file; agents fill them (`record_trades`, `set_position`), the existing pins were imported once. Marks, average line and profit panel are computed from them. FIFO, because it matches the broker's average. Not built: % of the portfolio at the moment of each trade.
+
+## UI-001: Watchlist colors vs inverted candle colors (opened 2026-12-04, Agent)
+
+**Situation:** Luis's candles are up = red, down = green, but the watchlist Chg%/Ext still use green = up, red = down. Asked, not answered yet.
+
+**Proposal-1:** Watchlist colors follow `settings.json` candle colors.
+**Proposal-2:** Keep the standard watchlist colors (separate setting).
+
+**Solution (2026-12-22):** (`HASH`) P1: watchlist colors follow the candle colors; switch in the candle panel ("Watchlist: like candles / green = up").
+
+## PERF-001: `data/` cache is write-only (opened 2026-12-04, Agent)
+
+**Situation:** `fetch_candles` writes `data/<id>_<tf>.json` but never reads it. Every chart switch refetches everything from Yahoo (1h = 2 years of bars).
+
+**Proposal-1:** Serve from cache when younger than N seconds (1m: 30 s, 1h: 5 min, 1W/1M: 1 h).
+**Proposal-2:** Incremental: load cache, fetch only the tail, merge.
+
+**Solution (2026-12-22):** (`HASH`) in-memory cache on the server (last good answer kept) and in the page; candle files are no longer written.
+
+## DATA-004: Unofficial endpoints can break (opened 2026-12-04, Agent)
+
+**Situation:** Yahoo, Tradegate (and L&S) are website-internal endpoints. Any change breaks the app silently.
+
+**Proposal-1:** Health check in `python3 pool.py` (already prints a table) + a visible error badge in the UI per symbol.
+**Proposal-2:** Fallback source per market (e.g. Coinbase for crypto, Finnhub/Alpaca free tier for US stocks).
+
+**Solution (2026-12-22):** (`HASH`) P1: old or delayed prices are marked in the page, failed sources keep the last good value, the menu bar app checks `/api/health`. A second source per market (P2) is not built.
+
+## AUDIT-001: Deep audit: information, position, visuals, MCP, speed (opened + solved 2026-12-22, Luis)
+**Situation:** Luis asked for an audit of everything, with focus on nice visuals and fast information when he buys or sells. Found: Nasdaq hangs for non-browser clients (30 s per US stock, and saved earnings were overwritten with blanks), old prices shown without a warning, new week drawn into last week's candle, summer hours 1 h off, one NaN price hid all drawings of a symbol, red with five meanings, no position data, 16 h outage on 2026-12-16 with nothing visible.
+**Solution:** (`HASH`) Luis chose all five proposals: P1 reliability, P2 position panel, P3 clearer chart, P4 MCP v3, P5 speed. Tested with `tests/test_core.py` and in the browser on a copy of the database. Later options: Yahoo WebSocket for the whole watchlist, library updates (charts 5.4.0, drawing 0.12.2 with a breaking rename).

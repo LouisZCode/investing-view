@@ -15,7 +15,7 @@ import Cocoa
 
 struct Config: Decodable { let repo: String; let python: String; let port: Int }
 
-enum Probe { case investingView, other, nothing }
+enum Probe { case investingView, sick(String), other, nothing }   // sick = runs, but can't read its files or database
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var cfg: Config!
@@ -26,6 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     var external = false            // a server we didn't start answers on the port
     var stopping = false
     var waiting: Timer?
+    var sickCount = 0, lastHeal = Date.distantPast    // sick 3 times in a row -> restart it, at most once per hour
     let logPath = NSString(string: "~/Library/Logs/investingview.log").expandingTildeInPath
     var url: URL { URL(string: "http://localhost:\(cfg.port)")! }
 
@@ -56,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(withTitle: "Quit Investing View", action: #selector(quit), keyEquivalent: "q")
         item.menu = menu
 
-        Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in self?.refresh() }
+        Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in self?.refresh() }
         openChart()
     }
 
@@ -68,14 +69,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // ---- server
 
     func probe(_ done: @escaping (Probe) -> Void) {
-        var req = URLRequest(url: url.appendingPathComponent("login.html"))
-        req.timeoutInterval = 1.5
+        var req = URLRequest(url: url.appendingPathComponent("api/health"))
+        req.timeoutInterval = 2.5
         req.cachePolicy = .reloadIgnoringLocalCacheData
         URLSession.shared.dataTask(with: req) { data, resp, _ in
             let r: Probe
             if let h = resp as? HTTPURLResponse {
-                let body = String(data: data ?? Data(), encoding: .utf8) ?? ""
-                r = (h.statusCode == 200 && body.contains("investingview")) ? .investingView : .other
+                let j = (try? JSONSerialization.jsonObject(with: data ?? Data())) as? [String: Any] ?? [:]
+                if j["app"] as? String != "investingview" { r = .other }
+                else if h.statusCode == 200 { r = .investingView }
+                else { r = .sick(j["problem"] as? String ?? "unknown problem") }
             } else { r = .nothing }
             DispatchQueue.main.async { done(r) }
         }.resume()
@@ -86,6 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self else { return }
             switch p {
             case .investingView: NSWorkspace.shared.open(self.url); self.refresh()
+            case .sick(let why): self.show("⚠ Server has a problem: \(why)", up: false); self.restart()
             case .other: self.show("⚠ Port \(self.cfg.port) is used by another program", up: false)
             case .nothing: self.startServer(thenOpen: true)
             }
@@ -100,6 +104,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             alert("No access to the project folder",
                   "Allow it in System Settings → Privacy & Security → Files and Folders → Investing View → Desktop Folder, then click Open Investing View again.")
             return
+        }
+        if let size = try? FileManager.default.attributesOfItem(atPath: logPath)[.size] as? Int, size > 5_000_000 {   // keep one old log
+            try? FileManager.default.removeItem(atPath: logPath + ".1")
+            try? FileManager.default.moveItem(atPath: logPath, toPath: logPath + ".1")
         }
         if !FileManager.default.fileExists(atPath: logPath) { FileManager.default.createFile(atPath: logPath, contents: nil) }
         let log = FileHandle(forWritingAtPath: logPath)
@@ -138,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             tries += 1
             self.probe { p in
                 guard self.waiting === t else { return }
-                if p == .investingView {
+                if case .investingView = p {
                     t.invalidate(); self.waiting = nil
                     self.refresh()
                     if thenOpen { NSWorkspace.shared.open(self.url) }
@@ -177,7 +185,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if waiting != nil { return }
         probe { [weak self] p in
             guard let self, self.waiting == nil else { return }
+            if case .sick = p { self.sickCount += 1 } else { self.sickCount = 0 }
             switch p {
+            case .sick(let why):
+                self.show("⚠ Server has a problem: \(why)", up: false)
+                if self.sickCount >= 3, self.server != nil, Date().timeIntervalSince(self.lastHeal) > 3600 {
+                    self.lastHeal = Date(); self.sickCount = 0; self.restart()
+                }
             case .investingView:
                 self.external = self.server == nil
                 self.show(self.external ? "● Running on localhost:\(self.cfg.port) (started outside the app)"

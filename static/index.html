@@ -6,8 +6,8 @@
 <link rel="icon" href="data:,">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  :root { --bg:#0f0f0f; --panel:#161616; --line:#2a2a2a; --text:#d1d4dc; --dim:#787b86;
-          --up:#26a69a; --down:#ef5350; --accent:#2962ff; }
+  :root { --bg:#0f0f0f; --panel:#161616; --line:#2a2a2a; --text:#d1d4dc; --dim:#8b8f9b;
+          --up:#26a69a; --down:#ef5350; --accent:#2962ff; --mine:#e8eaed; }
   * { box-sizing: border-box; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--text);
                font: 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
@@ -45,8 +45,26 @@
   #dedit textarea { width:100%; box-sizing:border-box; resize:vertical; background:#131722; color:var(--text); border:1px solid #363a45;
                     border-radius:4px; padding:5px 7px; font:12px/1.4 inherit; font-family:inherit; }
   #dedit textarea:focus { outline:none; border-color:#5b8cff; }
-  #legend { position:absolute; top:8px; left:12px; z-index:3; pointer-events:none; font-size:12px;
-            display:flex; gap:12px; font-variant-numeric: tabular-nums; }
+  #tradebtn { background:none; border:1px solid transparent; color:var(--dim); padding:3px 8px; cursor:pointer; border-radius:4px; font:inherit; }
+  #tradebtn.on { color:var(--mine); border-color:#4a4e59; } #tradebtn:hover { background:#2a2e39; }
+  #status.warn { color:#ffb74d; font-weight:600; }
+  #legend { position:absolute; top:8px; left:12px; right:130px; z-index:3; pointer-events:none; font-size:12px; font-variant-numeric: tabular-nums;
+            text-shadow:0 0 3px #0f0f0f, 0 0 3px #0f0f0f; }
+  #legend .l { display:flex; flex-wrap:wrap; gap:2px 12px; margin-bottom:3px; } #legend .l i { font-style:normal; color:var(--dim); margin-right:3px; }
+  /* position panel (FEATURE-008): under the watchlist, for the symbol on the chart */
+  #pos { border-top:1px solid var(--line); padding:9px 12px 10px; font-variant-numeric:tabular-nums; flex:none; }
+  #pos h4 { margin:0 0 7px; font-size:13px; display:flex; justify-content:space-between; align-items:baseline; }
+  #pos h4 small { color:var(--dim); font-weight:400; font-size:11px; }
+  #pos .big { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:7px; }
+  #pos .big b { font-size:19px; } #pos .big span { font-size:14px; font-weight:600; }
+  #pos dl { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; margin:0; font-size:12px; }
+  #pos dt { color:var(--dim); } #pos dd { margin:0; text-align:right; }
+  #pos .bar { position:relative; height:5px; margin:9px 0 3px; border-radius:3px; background:linear-gradient(90deg, #4dd0e1aa 0 50%, #ff9800aa 50%); }
+  #pos .bar i { position:absolute; top:-3px; width:3px; height:11px; margin-left:-1px; background:#fff; border-radius:2px; box-shadow:0 0 0 1px #161616; }
+  #pos .ends { display:flex; justify-content:space-between; color:var(--dim); font-size:11px; margin-bottom:7px; }
+  #pos .all { margin-top:8px; padding-top:7px; border-top:1px solid var(--line); color:var(--dim); font-size:11px; }
+  .held { display:inline-block; width:5px; height:5px; border-radius:50%; background:var(--mine); margin-left:5px; vertical-align:2px; }
+  tr.row.old td { opacity:.5; } .tag.late { color:#ffb74d; background:#ffb74d22; }
   #legend [data-ma] { pointer-events:auto; cursor:pointer; } #legend [data-ma]:hover { text-decoration:underline; }
   #panel { position:absolute; z-index:5; background:#1e222d; border:1px solid #363a45; border-radius:6px;
            padding:10px 12px; box-shadow:0 6px 24px #0008; font-size:12px; min-width:220px; }
@@ -101,9 +119,10 @@
   #results .res b { white-space:nowrap; }
   #results .res span { color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #results .res small { color:var(--dim); font-size:10px; white-space:nowrap; }
-  #results .res.in small { color:var(--up); }
+  #results .res.in small { color:var(--text); }
   #results .msg { color:var(--dim); padding:6px; }
-  #wlwrap { flex:1; overflow-y:auto; }
+  #wlwrap { flex:1; min-height:120px; overflow-y:auto; }
+  @media (max-height: 640px) { #pos .bar, #pos .ends, #pos .all { display:none; } }
   #wl { user-select:none; }
   #wl tr.dragging { position:relative; z-index:2; background:#2a2e39; box-shadow:0 4px 12px rgba(0,0,0,.5); opacity:.75; }
   #wl tr.drop-before td { box-shadow:inset 0 2px 0 var(--accent); }
@@ -137,7 +156,8 @@
   /* narrow window (quarter screen / phone): chart on top, watchlist below */
   @media (max-width: 700px) {
     #app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) 34%; }
-    #side { grid-column:1; grid-row:3; border-left:0; border-top:1px solid var(--line); }
+    #side { grid-column:1; grid-row:3; border-left:0; border-top:1px solid var(--line); overflow-y:auto; }
+    #wlwrap { flex:none; overflow:visible; }
   }
 </style>
 </head>
@@ -160,6 +180,7 @@
       <thead><tr><th>Symbol</th><th>Last</th><th>Chg%</th><th>Ext</th></tr></thead>
       <tbody id="wl"></tbody>
     </table></div>
+    <div id="pos" hidden></div>
     <div id="undo" hidden><span id="undo-t"></span><a id="undo-a">Undo</a></div>
     <div id="me"></div>
   </div>
@@ -169,7 +190,9 @@
 <script src="/vendor/lightweight-charts-drawing-0.11.2.js"></script>
 <script>
 const TFS = { "1m": 60, "1h": 3600, "1W": 604800, "1M": 2592000 };
-const TZ_SHIFT = -new Date().getTimezoneOffset() * 60;   // show times in local time (CET)
+// The chart library shows UTC, so every time is shifted to local time with the offset of ITS date (summer / winter).
+const toLocal = t => t - new Date(t * 1000).getTimezoneOffset() * 60;
+const toUTC = t => { const g = t + new Date(t * 1000).getTimezoneOffset() * 60; return t + new Date(g * 1000).getTimezoneOffset() * 60; };
 const LWC = LightweightCharts;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
@@ -197,6 +220,8 @@ const DEFAULTS = {
     ema20:  { on: false, color: "#2962ff", width: 2 },
     ema50:  { on: false, color: "#ab47bc", width: 2 },
   },
+  wlColors: "candles",                         // watchlist %: "candles" = same colors as the candles, "standard" = green up
+  trades: true,                                // trade marks + average line; "Trades N" button toggles
   agentDrawings: true,                         // show what agents drew (DRAW-002); "Agent N" button toggles
   fit: false,                                  // "Fit" button (UI-003): price scale fits the candles only, TradingView-like
   fitMargins: { top: 0.10, bottom: 0.08 },     // free space above / below the candles while "Fit" is on
@@ -206,6 +231,8 @@ function mergeSettings(saved = {}) {
   cfg.candles = { ...DEFAULTS.candles, ...saved.candles };
   MAS.forEach(m => cfg.mas[m.id] = { ...DEFAULTS.mas[m.id], ...saved.mas?.[m.id] });
   cfg.agentDrawings = saved.agentDrawings ?? DEFAULTS.agentDrawings;
+  cfg.wlColors = saved.wlColors ?? DEFAULTS.wlColors;
+  cfg.trades = saved.trades ?? DEFAULTS.trades;
   cfg.fit = saved.fit ?? DEFAULTS.fit;
   cfg.fitMargins = { ...DEFAULTS.fitMargins, ...saved.fitMargins };
 }
@@ -255,6 +282,8 @@ const volColor = b => (b.close >= b.open ? cfg.candles.up : cfg.candles.down) + 
 function applyCandleColors() {
   const { up, down, priceLine } = cfg.candles;
   candles.applyOptions({ upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, priceLineColor: priceLine || "" });
+  const same = cfg.wlColors === "candles", root = document.documentElement.style;   // one meaning per color: up is up everywhere
+  root.setProperty("--up", same ? up : "#26a69a"); root.setProperty("--down", same ? down : "#ef5350");
   if (bars.length) volume.setData(bars.map(b => ({ time: b.time, value: b.volume, color: volColor(b) })));
 }
 function applyMA(m) {
@@ -297,7 +326,26 @@ const sym = id => symbols.find(s => s.id === id);
 const fmt = (v, d) => v == null ? "" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const pct = v => v == null ? "" : (v >= 0 ? "+" : "") + v.toFixed(2) + "%";
 const cls = v => v == null ? "dim" : v >= 0 ? "up" : "down";
-const status = t => document.getElementById("status").textContent = t;
+// top right: a message for 6 s, otherwise how fresh the price is (renderFresh)
+let msgUntil = 0;
+const statusEl = document.getElementById("status");
+const status = t => { statusEl.textContent = t; statusEl.className = ""; msgUntil = Date.now() + 6000; };
+const clock = ms => new Date(ms).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+const OLD_MS = 45000;                            // no good answer for this long = the price is old
+let shownSince = Date.now();                     // a tab in the background polls less: give it time after coming back
+const isOld = q => !!q && Date.now() - Math.max(q.got || 0, shownSince) > OLD_MS;
+function renderFresh() {
+  if (Date.now() < msgUntil) return;
+  const q = quotes[state.id];
+  let t = "waiting for a price…", warn = false;
+  if (isOld(q)) { t = `⚠ Old price (${clock(q.got)})`; warn = true; }
+  else if (!q && Date.now() - shownSince > OLD_MS) { t = "⚠ No price"; warn = true; }
+  else if (q?.delay) t = `Delayed ${q.delay} min`;
+  else if (q && !q.open) t = `Closed · ${new Date(q.time * 1000).toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" })} ${clock(q.time * 1000)}`;
+  else if (q) t = `Live · ${clock(q.time * 1000)}`;
+  if (statusEl.textContent !== t) statusEl.textContent = t;
+  statusEl.className = warn ? "warn" : "";
+}
 
 // ---------- moving averages
 // value at bar i (needs m.values[i-1] for EMA); null until `period` bars exist
@@ -327,12 +375,28 @@ function updateLastMA() {
   MAS.forEach(m => { m.values[i] = maAt(m, i); m.series.update(maPoint(m, i)); });
   renderLegend();
 }
+const big = v => v >= 1e9 ? (v / 1e9).toFixed(2) + "B" : v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : v >= 1e3 ? (v / 1e3).toFixed(0) + "K" : String(v);
+function barIndex(t) { const i = barAtOrBefore(t); return i >= 0 && bars[i].time === t ? i : -1; }
+// line 1: the candle under the mouse (else the latest one); line 2: moving averages; line 3: earnings / trades of that candle
 function renderLegend(param) {
-  const d = sym(state.id)?.decimals ?? 2;
-  document.getElementById("legend").innerHTML = MAS.filter(m => maOn[m.id]).map(m => {
-    const v = param?.time ? param.seriesData.get(m.series)?.value : m.values?.[m.values.length - 1];
+  const d = sym(state.id)?.decimals ?? 2, hover = param?.time != null ? barIndex(param.time) : -1, i = hover >= 0 ? hover : bars.length - 1;
+  const b = bars[i], prev = bars[i - 1];
+  let l1 = "";
+  if (b) {
+    const D = new Date(b.time * 1000), o = { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" };
+    const when = state.tf === "1M" ? D.toLocaleDateString("en-GB", { timeZone: "UTC", month: "short", year: "numeric" })
+      : (state.tf === "1W" ? "Week of " : "") + D.toLocaleDateString("en-GB", o) + (TFS[state.tf] < 86400 ? " " + D.toISOString().slice(11, 16) : "");
+    const ch = prev && (b.close / prev.close - 1) * 100;
+    l1 = `<span>${when}${b.s ? ` <span class="tag ${b.s}">${b.s}</span>` : ""}</span>` + [["O", b.open], ["H", b.high], ["L", b.low], ["C", b.close]]
+      .map(([k, v]) => `<span><i>${k}</i>${fmt(v, d)}</span>`).join("") + (ch != null ? `<span class="${cls(ch)}">${pct(ch)}</span>` : "")
+      + (b.volume ? `<span><i>Vol</i>${big(b.volume)}</span>` : "");
+  }
+  const l2 = MAS.filter(m => maOn[m.id]).map(m => {
+    const v = m.values?.[i];
     return `<span><span data-ma="${m.id}" title="edit" style="color:${cfg.mas[m.id].color}">${m.type} ${m.period}</span> ${v == null ? "—" : fmt(v, d)}</span>`;
-  }).join("") + (param?.time != null ? (eByTime.get(param.time) || []).map(eText).join("") : "");
+  }).join("");
+  const l3 = hover >= 0 ? (eByTime.get(b.time) || []).map(eText).join("") + (cfg.trades && tradesAt.get(b.time) || []).map(t => `<span>${esc(tradeText(t))}</span>`).join("") : "";
+  document.getElementById("legend").innerHTML = `<div class="l">${l1}</div><div class="l">${l2}</div>` + (l3 ? `<div class="l">${l3}</div>` : "");
 }
 chart.subscribeCrosshairMove(renderLegend);
 document.getElementById("mas").innerHTML = MAS.map(m =>
@@ -396,6 +460,12 @@ function openPanel(target, x, y) {
     if (!cfg.candles.priceLine) pl.querySelectorAll(".sw").forEach(s => s.classList.remove("on"));
     pl.appendChild(auto);
     panel.appendChild(pl);
+    const wl = document.createElement("div"); wl.className = "row";
+    wl.innerHTML = `<label>Watchlist</label>` + [["candles", "like candles"], ["standard", "green = up"]].map(([k, t]) =>
+      `<span class="w ${cfg.wlColors === k ? "on" : ""}" data-k="${k}" style="width:auto;padding:0 8px">${t}</span>`).join("");
+    wl.addEventListener("click", e => { const k = e.target.dataset.k; if (!k) return; cfg.wlColors = k; applyCandleColors(); saveSettings();
+      wl.querySelectorAll(".w").forEach(x => x.classList.toggle("on", x.dataset.k === k)); });
+    panel.appendChild(wl);
   }
   panel.hidden = false;
   const box = document.getElementById("chart").getBoundingClientRect();     // keep inside the chart
@@ -407,14 +477,15 @@ function closePanel() { panel.hidden = true; }
 chart.subscribeClick(p => {
   if (!p.point) return;
   // a click that belongs to the drawing engine (armed tool or a drawing under the cursor) is not a style click
-  if (drawings.tool() || String(p.hoveredObjectId ?? "").startsWith("lwcd:")) return closePanel();
+  if (drawings.tool() || String(p.hoveredObjectId ?? "").startsWith("lwcd:")
+      || String(p.hoveredObjectId ?? "").startsWith("trade:")) return closePanel();
   const ma = MAS.find(m => m.series === p.hoveredSeries && cfg.mas[m.id].on);
   if (ma) openPanel(ma.id, p.point.x, p.point.y);
   else if (p.hoveredSeries === candles) openPanel("candles", p.point.x, p.point.y);
   else closePanel();
 });
 document.getElementById("legend").addEventListener("click", e => {
-  const id = e.target.dataset.ma; if (id) openPanel(id, e.target.offsetLeft, 16);
+  const id = e.target.dataset.ma; if (id) openPanel(id, e.target.offsetLeft, 34);
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape") closePanel(); });
 
@@ -429,7 +500,7 @@ LCD.setDefaultStyleOverride(kind => kind === "pin" ? { fillBackground: false } :
 const drawings = new LCD.DrawingManager(chart, candles, { bars: () => bars, magnet: "off",
   formatLabel: l => l.id === "caption" && l.kind === "pin" ? " " : undefined });
 const coords = LCD.makeCoords(chart, candles, () => bars);
-const shiftDrawings = (list, d) => list.map(x => ({ ...x, points: x.points.map(p => ({ ...p, time: p.time + d })) }));
+const shiftDrawings = (list, f) => list.map(x => ({ ...x, points: x.points.map(p => ({ ...p, time: f(p.time) })) }));
 const isAgent = d => String(d.group ?? "").startsWith("agent:");
 const withDefaults = d => {                      // agents may send only the style keys they care about
   try { return { ...d, style: { ...LCD.defaultStyleFor(d.kind), ...d.style } }; } catch { return null; }   // unknown kind
@@ -438,20 +509,33 @@ let drawingsId = null, drawingsLoading = false;
 const drawSaveTimers = {}, drawPending = {}, drawLast = {};   // per symbol: a switch never drops a pending save
 // agent layer of the open symbol: snap = id -> JSON as last sent (local times), rev = server revision we hold
 let agent = { id: null, snap: new Map(), rev: 0 };
+let agentRaw = { id: null, res: null };          // last server answer, to rebuild after trades appear
 const agentPending = {};                         // per symbol: { upsert: Map, del: Set, rev }
 const agentList = () => [...agent.snap.values()].map(j => JSON.parse(j));
+// 1m / 1h: a zone covers the whole chart there, so it is painted much fainter. Only on screen: `faded` remembers the
+// real transparency and agentBody() puts it back before anything is saved.
+const faded = new Map(), isZone = d => d.kind === "rectangle" && /(^|:)zone-/.test(d.id), FADED = 95;
+const unfade = d => faded.has(d.id) && d.style?.transparency === FADED ? { ...d, style: { ...d.style, transparency: faded.get(d.id) } } : d;
+const fade = d => {
+  if (!isZone(d) || TFS[state.tf] >= 86400 || (d.style.transparency ?? 0) >= FADED) return d;
+  faded.set(d.id, d.style.transparency); return { ...d, style: { ...d.style, transparency: FADED } };
+};
 function placeAgent(list) {                      // swap the agent drawings in the manager (no saves fired)
+  list = list.map(d => fade(unfade(d)));
   drawingsLoading = true;
   drawings.drawings().filter(isAgent).forEach(d => drawings.remove(d.id));
   if (cfg.agentDrawings) list.forEach(d => drawings.add(d));
   drawingsLoading = false;
+  agent.snap = new Map((cfg.agentDrawings ? drawings.drawings().filter(isAgent) : list).map(d => [d.id, JSON.stringify(d)]));   // the engine's copy
   renderAgentBtn();
 }
 function takeAgent(id, res) {                    // server answer -> snap + manager
-  const list = (res.drawings || []).map(withDefaults).filter(Boolean);
-  agent = { id, snap: new Map(shiftDrawings(list, TZ_SHIFT).map(d => [d.id, JSON.stringify(d)])), rev: res.rev || 0 };
+  // recorded trades replace the agent's pins and average line (trades layer below); the drawings stay in the database
+  const own = positions[id], covered = d => own && /:(avg$|(buy|sell)-\d{4}-)/.test(d.id);
+  const list = (res.drawings || []).filter(d => !covered(d)).map(withDefaults).filter(Boolean);
+  agentRaw = { id, res };
+  agent = { id, snap: new Map(shiftDrawings(list, toLocal).map(d => [d.id, JSON.stringify(d)])), rev: res.rev || 0 };
   placeAgent(agentList());
-  if (cfg.agentDrawings) drawings.drawings().filter(isAgent).forEach(d => agent.snap.set(d.id, JSON.stringify(d)));  // engine's copy
 }
 function fetchDrawings(id) {                     // -> [user layer, {drawings, rev} of the agent layer]
   const q = encodeURIComponent(id);
@@ -463,9 +547,9 @@ function fetchDrawings(id) {                     // -> [user layer, {drawings, r
 function applyDrawings(id, [mine, theirs]) {     // synchronous: called inside select()'s one-step swap
   drawingsId = null; agent = { id: null, snap: new Map(), rev: 0 }; closeEditor(); drawings.clear();
   drawingsLoading = true;
-  drawings.importJSON(shiftDrawings(Array.isArray(mine) ? mine : [], TZ_SHIFT));
+  drawings.importJSON(shiftDrawings(Array.isArray(mine) ? mine : [], toLocal));
   drawingsLoading = false;
-  drawLast[id] = JSON.stringify(shiftDrawings(drawings.drawings(), -TZ_SHIFT));   // unchanged user layer = no POST
+  drawLast[id] = JSON.stringify(shiftDrawings(drawings.drawings(), toUTC));   // unchanged user layer = no POST
   takeAgent(id, theirs);
   drawingsId = id;
 }
@@ -480,7 +564,7 @@ function queueAgentChanges(id, now) {            // diff the manager's agent dra
   p.rev = agent.rev;
   if (!p.upsert.size && !p.del.size) delete agentPending[id];
 }
-const agentBody = p => JSON.stringify({ upsert: shiftDrawings([...p.upsert.values()], -TZ_SHIFT), delete: [...p.del], rev: p.rev });
+const agentBody = p => JSON.stringify({ upsert: shiftDrawings([...p.upsert.values()].map(unfade), toUTC), delete: [...p.del], rev: p.rev });
 async function sendAgent(id) {
   const p = agentPending[id]; if (!p) return; delete agentPending[id];
   const res = await fetch(`/api/drawings/patch?id=${encodeURIComponent(id)}`, { method: "POST", body: agentBody(p) })
@@ -490,7 +574,7 @@ async function sendAgent(id) {
 }
 drawings.on("change", list => {                  // fires on every drag frame -> debounced save
   if (drawingsLoading || !drawingsId) return;
-  const id = drawingsId, body = JSON.stringify(shiftDrawings(list.filter(d => !isAgent(d)), -TZ_SHIFT));
+  const id = drawingsId, body = JSON.stringify(shiftDrawings(list.filter(d => !isAgent(d)), toUTC));
   if (cfg.agentDrawings && agent.id === id) queueAgentChanges(id, list.filter(isAgent));
   renderAgentBtn();
   clearTimeout(drawSaveTimers[id]);
@@ -517,7 +601,14 @@ setInterval(async () => {
   const id = drawingsId;
   if (!id || document.hidden || agent.id !== id) return;
   const r = await fetch(`/api/drawings/rev?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => null);
-  if (typeof r?.rev !== "number" || r.rev === agent.rev || id !== drawingsId) return;   // 401 / error = no change
+  if (typeof r?.rev !== "number" || id !== drawingsId) return;            // 401 / error = no change
+  if (r.trades !== tradeRev) {                                            // an agent recorded a trade or position
+    const had = !!positions[id], p = await fetchPositions(id);
+    if (id !== drawingsId) return;
+    applyPositions(p); renderWatchlist();
+    if (had !== !!positions[id]) agent.rev = -1;                          // pins <-> trade marks: reload the agent layer
+  }
+  if (r.rev === agent.rev) return;
   if (pointerDown || !editor.hidden || agentPending[id]) return;          // try again on the next tick
   const res = await fetch(`/api/drawings?id=${encodeURIComponent(id)}&layer=agent`).then(r => r.json()).catch(() => null);
   if (Array.isArray(res?.drawings) && id === drawingsId && !pointerDown && editor.hidden && !agentPending[id]) takeAgent(id, res);
@@ -528,6 +619,9 @@ const agentBtn = document.createElement("button");
 agentBtn.id = "agentbtn";
 document.getElementById("mas").after(agentBtn);
 agentBtn.after(fitBtn);
+const tradeBtn = document.createElement("button");
+tradeBtn.id = "tradebtn"; tradeBtn.hidden = true;
+agentBtn.before(tradeBtn);
 function renderAgentBtn() {
   const n = agent.snap.size;
   agentBtn.hidden = !n;
@@ -561,13 +655,20 @@ function drawingAt(e, onlyTips) {                // topmost drawing under the mo
   }
   return null;
 }
-let tipFrame = 0;
+let tipFrame = 0, hoverTrade = null;               // hoverTrade = {time, side} of the trade mark under the mouse
+chart.subscribeCrosshairMove(p => {
+  const m = /^trade:(buy|sell)$/.exec(String(p.hoveredObjectId ?? ""));
+  hoverTrade = m && p.time != null ? { time: p.time, side: m[1] } : null;
+});
 document.getElementById("cv").addEventListener("mousemove", e => {
   cancelAnimationFrame(tipFrame);
   tipFrame = requestAnimationFrame(() => {
-    const d = pointerDown || drawings.tool() || !editor.hidden ? null : drawingAt(e, true);
-    if (!d) return void (tipBox.hidden = true);
-    tipBox.innerHTML = esc(d.tip) + (isAgent(d) ? `<small>by agent: ${esc(d.group.slice(6))}</small>` : "");
+    const busy = pointerDown || drawings.tool() || !editor.hidden;
+    const list = !busy && hoverTrade ? (tradesAt.get(hoverTrade.time) || []).filter(t => t.side === hoverTrade.side) : [];
+    const d = busy || list.length ? null : drawingAt(e, true);
+    if (!d && !list.length) return void (tipBox.hidden = true);
+    if (list.length) tipBox.innerHTML = list.map(t => esc(tradeText(t) + (t.note && t.note !== "from pin" ? ` · ${t.note}` : ""))).join("\n");
+    else tipBox.innerHTML = esc(d.tip) + (isAgent(d) ? `<small>by agent: ${esc(d.group.slice(6))}</small>` : "");
     tipBox.hidden = false;
     const box = document.getElementById("chart").getBoundingClientRect();
     const x = e.clientX - box.left, y = e.clientY - box.top;
@@ -624,6 +725,104 @@ drawings.on("remove", d => { if (d.id === editingId) closeEditor(); });
 document.addEventListener("pointerdown", e => { if (!editor.hidden && !editor.contains(e.target)) closeEditor(); }, true);
 window.iv = { chart, candles, drawings };        // dev handle for the browser console
 
+// ---------- trades + position (FEATURE-008): /api/positions = shares, average cost and the trades of the open symbol.
+// White = yours: ▲ under a candle = bought in it, ▼ above = sold (a number = that many trades in one candle), dashed line =
+// average cost. Always computed from the recorded trades, so nothing goes stale. Profit is shown without red/green on
+// purpose: those two colors mean "price up / down" here.
+let positions = {}, trades = [], tradesAt = new Map(), tradeRev = 0, range = null;
+const MINE = "#e8eaed", tradeMarks = LWC.createSeriesMarkers(candles, [], { autoScale: false });
+const fetchPositions = id => fetch(`/api/positions?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => null);
+const fetchRange = id => fetch(`/api/range?id=${encodeURIComponent(id)}`).then(r => r.json()).then(r => r.error ? null : r).catch(() => null);
+const qty = n => n.toLocaleString("en-US", { maximumFractionDigits: n >= 100 ? 1 : 2 });
+const tradeText = t => `${t.side === "buy" ? "▲ Bought" : "▼ Sold"} ${qty(t.qty)} @ ${fmt(t.price, sym(state.id)?.decimals ?? 2)} · ${fmtDay(t.date)}`;
+function applyPositions(p) {
+  if (!p?.positions) return;                      // error: keep what is shown
+  positions = p.positions; trades = p.trades; tradeRev = p.rev;
+  setTradeMarks(); renderPos();
+}
+function setTradeMarks() {
+  tradesAt = new Map();
+  if (bars.length) for (const t of trades) {
+    const d0 = dayTs(t.date), intraday = TFS[state.tf] < 86400;
+    let i = intraday ? barAtOrBefore(d0 - 1) + 1 : barAtOrBefore(d0 + 86399);
+    if (intraday) while (bars[i]?.s && bars[i + 1]?.time < d0 + 86400) i++;       // the day's first regular candle
+    if (i < 0 || i >= bars.length || (intraday && bars[i].time >= d0 + 86400)) continue;
+    const k = bars[i].time;
+    if (!tradesAt.has(k)) tradesAt.set(k, []);
+    tradesAt.get(k).push(t);
+  }
+  const marks = [];
+  if (cfg.trades) for (const [time, list] of [...tradesAt].sort((a, b) => a[0] - b[0])) for (const side of ["buy", "sell"]) {
+    const n = list.filter(t => t.side === side).length;
+    if (n) marks.push({ time, id: `trade:${side}`, color: side === "buy" ? MINE : "#b4b7c0", size: 1.2, position: side === "buy" ? "belowBar" : "aboveBar",
+                        shape: side === "buy" ? "arrowUp" : "arrowDown", text: n > 1 ? String(n) : "" });
+  }
+  tradeMarks.setMarkers(marks);
+  tradeBtn.hidden = !trades.length && !positions[state.id];
+  tradeBtn.className = cfg.trades ? "on" : "";
+  tradeBtn.textContent = `Trades ${trades.length}`;
+  tradeBtn.title = `your trades and average line: click to ${cfg.trades ? "hide" : "show"}`;
+  avgLine.requestUpdate?.();
+}
+tradeBtn.addEventListener("click", () => { cfg.trades = !cfg.trades; saveSettings(); setTradeMarks(); });
+const avgLine = {                                 // dashed line over the full width, label in the middle, no box on the axis
+  attached({ requestUpdate }) { this.requestUpdate = requestUpdate; },
+  updateAllViews() {},
+  paneViews() { return [this.view ||= { zOrder: () => "normal", renderer: () => ({ draw: t => this.draw(t) }) }]; },
+  draw(target) {
+    const p = positions[state.id], y = cfg.trades && p?.avg ? candles.priceToCoordinate(p.avg) : null;
+    if (y == null) return;
+    target.useMediaCoordinateSpace(({ context: c, mediaSize }) => {
+      const t = `Avg ${fmt(p.avg, sym(state.id)?.decimals ?? 2)}`, x = mediaSize.width / 2;
+      c.font = "600 12px -apple-system, sans-serif"; const w = c.measureText(t).width / 2 + 6;
+      c.strokeStyle = MINE; c.lineWidth = 1.5; c.setLineDash([7, 5]); c.beginPath();
+      c.moveTo(0, y); c.lineTo(x - w, y); c.moveTo(x + w, y); c.lineTo(mediaSize.width, y); c.stroke();
+      c.setLineDash([]); c.lineWidth = 3; c.strokeStyle = "#0f0f0f"; c.textAlign = "center"; c.textBaseline = "middle";
+      c.strokeText(t, x, y); c.fillStyle = MINE; c.fillText(t, x, y);
+    });
+  },
+};
+candles.attachPrimitive(avgLine);
+const money = (v, cur) => v.toLocaleString("en-US", { style: "currency", currency: cur || "USD", maximumFractionDigits: Math.abs(v) >= 1000 ? 0 : 2 });
+const signed = (v, cur) => (v >= 0 ? "+" : "−") + money(Math.abs(v), cur);
+const pct1 = v => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(1) + "%";
+const posEl = document.getElementById("pos");
+let posHtml = "";
+function renderPos() {
+  const id = state.id, s = sym(id); if (!s) return void (posEl.hidden = true);
+  const q = quotes[id], p = positions[id], last = q?.last, cur = q?.cur, row = (k, v, tip = "") => `<dt title="${esc(tip)}">${k}</dt><dd title="${esc(tip)}">${v}</dd>`;
+  let h = `<h4>${esc(id)}<small>${p ? `as of ${fmtDay(p.as_of)} · ${esc(p.source)}` : "no position recorded"}</small></h4>`, rows = "";
+  if (p?.shares && p.avg) {
+    if (last != null) h += `<div class="big" title="unrealized profit, without costs of selling"><b>${signed(p.shares * (last - p.avg), cur)}</b><span>${pct1((last / p.avg - 1) * 100)}</span></div>`;
+    rows += row("Shares × average", `${qty(p.shares)} × ${fmt(p.avg, s.decimals)}`, "average cost, first in first out");
+    if (last != null) rows += row("Worth now", money(p.shares * last, cur));
+    if (last != null && q.chg != null) {          // today's move of the position: from the previous regular close, incl. pre/post
+      const base = q.session === "pre" ? q.reg : q.reg / (1 + q.chg / 100);
+      rows += row(q.session === "pre" ? "Pre-market" : "Today", signed(p.shares * (last - base), cur));
+    }
+  } else if (p) rows += row("Position", "closed");
+  if (p?.realized != null) rows += row("Realized", signed(p.realized, cur), "profit from sales, computed from the recorded trades");
+  if (p?.incomplete) rows += row("⚠ Trades", "some are missing", "more shares sold than bought in the recorded trades");
+  if (eps && last != null) rows += row("P/E", peText(last / eps));
+  const n = earnings?.next;
+  if (n) { const days = Math.round((dayTs(n.date) - dayTs(new Date().toLocaleDateString("sv"))) / 86400);
+           rows += row("Next earnings", `${fmtDay(n.date)}${n.estimated ? " (est.)" : ""} · ${days <= 0 ? "today" : days === 1 ? "tomorrow" : `in ${days} days`}`, nextTip(n)); }
+  if (range && range.id === id && last != null) {
+    const w = Math.max(0, Math.min(100, (last - range.low) / (range.high - range.low) * 100));
+    h += `<div class="bar" title="2-year range: ${fmt(range.low, s.decimals)} (${fmtDay(range.low_date)}) to ${fmt(range.high, s.decimals)} (${fmtDay(range.high_date)})"><i style="left:${w}%"></i></div>
+      <div class="ends"><span>2y low ${fmt(range.low, s.decimals)}</span><span>high ${fmt(range.high, s.decimals)}</span></div>`;
+    rows = row("From 2-year high", pct1((last / range.high - 1) * 100)) + rows;
+  }
+  h += `<dl>${rows}</dl>`;
+  const sum = {};                                 // all positions, per currency (no conversion)
+  for (const [k, x] of Object.entries(positions)) { const y = quotes[k]; if (!x.shares || !x.avg || y?.last == null) continue;
+    const c = sum[y.cur || "?"] ||= { v: 0, c: 0 }; c.v += x.shares * y.last; c.c += x.shares * x.avg; }
+  const all = Object.entries(sum).map(([c, x]) => `${money(x.v, c)} (${pct1((x.v / x.c - 1) * 100)})`).join(" · ");
+  if (all) h += `<div class="all" title="worth of all recorded positions and profit vs cost, per currency">All positions: ${all}</div>`;
+  if (h !== posHtml) { posHtml = h; posEl.innerHTML = h; }
+  posEl.hidden = false;
+}
+
 // ---------- P/E column: P/E = price ÷ trailing-12-month EPS (SEC EDGAR, last 4 quarters).
 // Pure reference: reads the price scale, changes nothing on the chart. Labels at round multiples, badges for
 // the current price and the crosshair.
@@ -631,7 +830,10 @@ const peCol = document.getElementById("pe");
 const PE_STEPS = [1, 5, 10, 25, 50, 100, 250, 500, 1000];   // multiples of 5 (1 only when zoomed in close)
 let eps = null, epsInfo = null, peCrossY = null, peKey = "";
 const fetchEPS = id => fetch(`/api/fundamentals?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => ({ reason: "P/E data unavailable" }));
-function applyEPS(r) { epsInfo = r; eps = r?.eps > 0 ? r.eps : null; }
+function applyEPS(r) {
+  epsInfo = r; eps = r?.eps > 0 ? r.eps : null;
+  if (r?.reason !== "loading…") peCol.style.display = r?.eps == null ? "none" : "";   // ETFs, indices, FX: no empty column
+}
 chart.subscribeCrosshairMove(p => { peCrossY = p.point ? p.point.y : null; });
 // "2026-07-26" -> "Jul 26 '26" (or "Jul '26" with "month"); dates are calendar days, shown as-is
 const fmtDay = (iso, mode) => {
@@ -681,6 +883,14 @@ const eLayer = document.createElement("div");
 eLayer.id = "elayer";
 document.getElementById("cv").appendChild(eLayer);
 const dayTs = iso => Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)) / 1000;   // local midnight in chart time
+async function lateEarnings(id, n = 0) {          // the server answered with saved data and is refreshing: ask again
+  await new Promise(r => setTimeout(r, 4000));
+  if (state.id !== id) return;
+  const er = await fetchEarnings(id);
+  if (state.id !== id || !er) return;
+  if (er.refreshing && n < 5) return lateEarnings(id, n + 1);
+  earnings = er; renderNextHeader(); setEarningsMarkers(); renderPos();
+}
 const fetchEarnings = id => fetch(`/api/earnings?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => null);
 function barAtOrBefore(ts) {                      // index of the last bar starting at or before ts
   let lo = 0, hi = bars.length - 1, ans = -1;
@@ -748,13 +958,16 @@ function renderE() {
 setInterval(() => { renderPE(); renderE(); }, 500);   // rAF pauses in background tabs; this keeps it current
 
 // ---------- watchlist
+const priceCell = (q, s) => (isOld(q.got && q) ? `<span class="tag late" title="no update since ${clock(q.got)}">old</span>`
+  : q.delay ? `<span class="tag late" title="this source runs ${q.delay} minutes behind">${q.delay}m</span>`
+  : q.session ? `<span class="tag ${q.session}">${q.session}</span>` : "") + fmt(q.last, s.decimals);
 function renderWatchlist() {
   if (drag?.on) return;                           // don't rebuild the rows under a drag (quotes poll every 10 s)
   document.getElementById("wl").innerHTML = symbols.map(s => {
     const q = quotes[s.id] || {};
-    return `<tr class="row ${s.id === want.id ? "sel" : ""}" data-id="${esc(s.id)}" title="${esc(s.name)} · ${q.src || ""}">
-      <td><b>${s.id}</b>${q.src === "tradegate" ? '<span class="rt">RT</span>' : ""}</td>
-      <td>${q.session ? `<span class="tag ${q.session}">${q.session}</span>` : ""}${fmt(q.last, s.decimals)}</td>
+    return `<tr class="row ${s.id === want.id ? "sel" : ""} ${isOld(q.got && q) ? "old" : ""}" data-id="${esc(s.id)}" title="${esc(s.name)} · ${q.src || ""}">
+      <td><b>${esc(s.id)}</b>${q.src === "tradegate" ? '<span class="rt">RT</span>' : ""}${positions[s.id]?.shares ? '<span class="held" title="you own it"></span>' : ""}</td>
+      <td>${priceCell(q, s)}</td>
       <td class="${cls(q.chg)}">${pct(q.chg)}</td>
       <td class="last ${cls(q.ext_chg)}">${pct(q.ext_chg)}<button class="del" title="remove ${esc(s.id)} from the watchlist">✕</button></td></tr>`;
   }).join("");
@@ -764,6 +977,14 @@ document.getElementById("wl").addEventListener("click", e => {
   const del = e.target.closest(".del");
   if (del) return removeSymbol(del.closest("tr.row").dataset.id);
   const tr = e.target.closest("tr.row"); if (tr) select(tr.dataset.id, want.tf);
+});
+// ↑ / ↓ = previous / next symbol, 1-4 = timeframe (not while typing)
+document.addEventListener("keydown", e => {
+  if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA)$/.test(e.target.tagName) || drawings.selection().length) return;
+  const i = symbols.findIndex(s => s.id === want.id), j = e.key === "ArrowDown" ? i + 1 : e.key === "ArrowUp" ? i - 1 : null, tf = Object.keys(TFS)[+e.key - 1];
+  if (j != null && symbols[j]) { e.preventDefault(); select(symbols[j].id, want.tf);
+    document.querySelector("#wl tr.sel")?.scrollIntoView({ block: "nearest" }); }
+  else if (tf) select(want.id, tf);
 });
 
 // ---------- reorder (WL-003): press on a row and move > 5 px = drag; less = a normal click (opens the chart)
@@ -903,11 +1124,12 @@ async function select(id, tf) {
   localStorage.setItem("iv.sym", id); localStorage.setItem("iv.tf", tf);
   document.querySelectorAll("#tfs button").forEach(b => b.classList.toggle("on", b.dataset.tf === tf));
   renderWatchlist();                              // the clicked row lights up at once; the chart waits
-  status(`loading ${id} ${tf}…`);
+  const cached = chartCache.get(id + "|" + tf);
+  if (!cached) status(`loading ${id} ${tf}…`);
   // everything in parallel; the screen keeps the previous chart until all of it is here
   const pEps = symbolChanged ? fetchEPS(id) : null;
-  const [res, dr, er] = await Promise.all([fetchCandles(id, tf), symbolChanged ? fetchDrawings(id) : null,
-                                           symbolChanged ? fetchEarnings(id) : null]);
+  const [res, dr, er, po] = await Promise.all([cached?.res ?? fetchCandles(id, tf), symbolChanged ? fetchDrawings(id) : null,
+                                               symbolChanged ? fetchEarnings(id) : null, symbolChanged ? fetchPositions(id) : null]);
   if (want.id !== id || want.tf !== tf) return;   // clicked something else meanwhile
   // ---- one synchronous swap = one repaint: header, scale, candles, MAs, E diamonds, drawings
   const view = tf === state.tf && !res.error ? captureView() : null;   // same timeframe: keep the zoom (UI-004)
@@ -916,14 +1138,20 @@ async function select(id, tf) {
   document.getElementById("sym").textContent = id;
   document.getElementById("name").textContent = s.name;
   candles.applyOptions({ priceFormat: { type: "price", precision: s.decimals, minMove: 10 ** -s.decimals } });
-  if (symbolChanged) { earnings = er; applyEPS({ reason: "loading…" }); renderNextHeader(); }
+  if (symbolChanged) { earnings = er; applyEPS({ reason: "loading…" }); renderNextHeader(); if (po?.positions) { positions = po.positions; trades = po.trades; tradeRev = po.rev; } }
   applyCandles(res, !view);
   if (view) restoreView(view);
   if (cfg.fit) candles.priceScale().applyOptions({ autoScale: true });   // a hand-dragged price axis re-fits on a switch
   if (symbolChanged) applyDrawings(id, dr);
+  else if (agent.id === id && agent.snap.size) placeAgent(agentList());   // zones: faint on 1m/1h, normal on 1W/1M
+  renderPos(); renderFresh();
+  if (cached && Date.now() - cached.t > 20000) loadCandles(false);         // shown at once from memory, now brought up to date
+  if (er?.refreshing) lateEarnings(id);
+  if (symbolChanged) fetchRange(id).then(r => { if (r && state.id === id) { range = { ...r, id }; renderPos(); } });
+  prefetch(tf);
   if (symbolChanged) {                            // P/E has its own column: filled in when it arrives, nothing moves
     const r = await pEps;
-    if (state.id === id) applyEPS(r);
+    if (state.id === id) { applyEPS(r); renderPos(); }
   }
 }
 
@@ -943,11 +1171,35 @@ function restoreView(v) {
   if (v.to < bars[0].time) return ts.setVisibleLogicalRange({ from: n - 150, to: n + 8 });   // younger stock: nothing there
   ts.setVisibleRange({ from: Math.max(v.from, bars[0].time), to: v.to });
 }
-const fetchCandles = (id, tf) => fetch(`/api/candles?id=${encodeURIComponent(id)}&tf=${tf}`).then(r => r.json()).catch(e => ({ error: e.message }));
+// charts already loaded in this page: "id|tf" -> {res, t}. A second look is instant; select() then refreshes it.
+const chartCache = new Map();
+const fetchCandles = (id, tf) => fetch(`/api/candles?id=${encodeURIComponent(id)}&tf=${tf}`).then(r => r.json())
+  .then(res => { if (!res.error) { const k = id + "|" + tf; chartCache.delete(k); chartCache.set(k, { res, t: Date.now() });
+                                   if (chartCache.size > 40) chartCache.delete(chartCache.keys().next().value); } return res; })
+  .catch(e => ({ error: e.message }));
+let prefetching = null;
+async function prefetch(tf) {                     // the rest of the watchlist on this timeframe, one by one (gentle on Yahoo)
+  if (prefetching === tf) return;
+  prefetching = tf;
+  await new Promise(r => setTimeout(r, 1500));
+  for (const s of [...symbols]) {
+    if (prefetching !== tf) return;
+    if (chartCache.has(s.id + "|" + tf)) continue;
+    const r = await fetchCandles(s.id, tf);
+    if (r.error) break;                           // the source has a problem: don't push it
+    await new Promise(r => setTimeout(r, 400));
+  }
+  if (prefetching === tf) prefetching = null;
+}
 // fit=true: jump to the latest bars (symbol/timeframe switch); false: silent refresh, keep the view
 function applyCandles(res, fit) {
-  if (res.error) { status("error: " + res.error); bars = []; lastBar = null; candles.setData([]); volume.setData([]); setMAs(); setEarningsMarkers(); return; }
-  bars = res.bars.map(b => ({ ...b, time: b.time + TZ_SHIFT }));
+  if (res.error) { status("error: " + res.error); bars = []; lastBar = null; candles.setData([]); volume.setData([]); setMAs(); setEarningsMarkers(); setTradeMarks(); return; }
+  bars = [];
+  for (const b of res.bars) {                     // the repeated hour in October (FX, crypto) would go back in time: merge it
+    const t = toLocal(b.time), p = bars.at(-1);
+    if (p && t <= p.time) { p.high = Math.max(p.high, b.high); p.low = Math.min(p.low, b.low); p.close = b.close; }
+    else bars.push({ ...b, time: t });
+  }
   shading.set(bars);
   candles.setData(bars);
   setMAs();
@@ -955,9 +1207,10 @@ function applyCandles(res, fit) {
   volume.setData(bars.map(b => ({ time: b.time, value: b.volume, color: volColor(b) })));
   lastBar = bars[bars.length - 1] || null;
   if (fit) chart.timeScale().setVisibleLogicalRange({ from: bars.length - 150, to: bars.length + 8 });
-  const ext = bars.some(b => b.s) ? " · pre/post shaded" : "";
-  status(`${bars.length} bars · ${res.source} ${res.ticker}${ext}`);
-  applyLive();
+  setTradeMarks();
+  statusEl.title = `time of the last trade · ${bars.length} candles · ${res.source} ${res.ticker}`;
+  if (res.stale) status(`⚠ Candles are ${Math.round(res.stale / 60)} min old: the source is not answering`); else msgUntil = 0;
+  applyLive(); renderFresh();
 }
 async function loadCandles(fit) {                 // periodic refresh of what is shown
   const { id, tf } = state;
@@ -968,13 +1221,35 @@ async function loadCandles(fit) {                 // periodic refresh of what is
 }
 
 // ---------- live: push latest quote into the last candle
+function nextPeriod(t) {                          // start of the following week / month candle (chart time)
+  if (state.tf === "1W") return t + 7 * 86400;
+  const d = new Date((t + 86400) * 1000);         // + 1 day: monthly candles may start late on the last day before
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1) / 1000;
+}
+let extPL = null;                                 // 1W/1M hold regular prices only: show the pre/post price as its own line
+function extLine(q) {
+  if (!q) { if (extPL) candles.removePriceLine(extPL); extPL = null; return; }
+  const o = { price: q.last, color: q.session === "pre" ? "#ffa726" : "#5b8cff", lineWidth: 1, lineStyle: LWC.LineStyle.Dotted, title: q.session, axisLabelVisible: true };
+  if (extPL) extPL.applyOptions(o); else extPL = candles.createPriceLine(o);
+}
 function applyLive() {
   const q = quotes[state.id];
+  if (!q?.session) extLine(null);
   if (!q || q.last == null || !lastBar || !q.time) return;
-  const t = q.time + TZ_SHIFT, step = TFS[state.tf], intraday = step < 86400;
+  const t = toLocal(q.time), step = TFS[state.tf], intraday = step < 86400;
   if (t < lastBar.time) return;                                   // quote older than chart
   // 1m/1h show pre/post candles -> live ext price; 1W/1M are regular-session candles
   const price = intraday ? q.last : (q.reg ?? q.last);
+  extLine(!intraday && q.session ? q : null);
+  if (!intraday) {                                                // a new week / month: its own candle, never last week's
+    const next = nextPeriod(lastBar.time);
+    if (t >= next && q.session !== "pre") {
+      lastBar = { time: next, open: price, high: price, low: price, close: price, volume: 0 };
+      bars.push(lastBar); candles.update(lastBar); updateLastMA();
+      setTimeout(() => loadCandles(false), 3000);                 // then the real one from the source
+      return;
+    }
+  }
   if (intraday) {
     const s = q.session || undefined;
     // US 1h: pre bars start on :00, regular on :30 -> a session change starts a new bar on the half hour
@@ -1000,9 +1275,13 @@ async function pollQuotes() {
     const r = await fetch("/api/quotes");
     if (r.status === 401) return location.href = "/login.html";   // session expired / logged out elsewhere
     const list = await r.json();
-    list.forEach(q => { if (!q.error && newer(q, quotes[q.id])) quotes[q.id] = q; });
-    renderWatchlist(); applyLive(); setTitle();
-  } catch (e) { status("quotes error: " + e.message); }
+    const now = Date.now();
+    list.forEach(q => {                           // `got` = when the source last answered; an error leaves it alone -> "old"
+      if (q.error) { if (!quotes[q.id] && q.last != null) quotes[q.id] = { ...q, got: 1 }; return; }
+      if (newer(q, quotes[q.id])) quotes[q.id] = { ...q, got: now }; else quotes[q.id].got = now;
+    });
+    renderWatchlist(); applyLive(); setTitle(); renderPos();
+  } catch (e) { status("⚠ No server"); renderWatchlist(); }   // rows turn "old" by themselves
 }
 // an older answer (Yahoo's servers are not always in sync) never overwrites a newer price
 const newer = (n, o) => !o || (n.time ?? 0) >= (o.time ?? 0);
@@ -1017,8 +1296,8 @@ async function pollFast() {
   fastBusy = true;
   try {
     const q = await fetch(`/api/quote?id=${encodeURIComponent(id)}`).then(r => r.ok ? r.json() : null);
-    if (q && !q.error && !q.backoff && q.last != null && id === state.id && newer(q, quotes[id])) {
-      quotes[id] = q; applyLive(); updateRow(id); setTitle();
+    if (q && !q.error && !q.backoff && q.last != null && id === state.id) {
+      quotes[id] = newer(q, quotes[id]) ? { ...q, got: Date.now() } : { ...quotes[id], got: Date.now() }; applyLive(); updateRow(id); setTitle(); renderPos();
     }
   } catch (e) { /* the 10 s poll reports errors */ }
   finally { fastBusy = false; }
@@ -1029,7 +1308,7 @@ function updateRow(id) {
   const tr = document.querySelector(`#wl tr.row[data-id="${CSS.escape(id)}"]`), s = sym(id), q = quotes[id];
   if (!tr || !s || !q) return;
   const [, price, chg, ext] = tr.cells;
-  price.innerHTML = `${q.session ? `<span class="tag ${q.session}">${q.session}</span>` : ""}${fmt(q.last, s.decimals)}`;
+  price.innerHTML = priceCell(q, s); tr.classList.toggle("old", isOld(q));
   chg.className = cls(q.chg); chg.textContent = pct(q.chg);
   ext.className = "last " + cls(q.ext_chg);
   if (ext.firstChild?.nodeType === 3) ext.firstChild.nodeValue = pct(q.ext_chg); else ext.prepend(pct(q.ext_chg));
@@ -1054,9 +1333,12 @@ async function logout() {
   renderWatchlist();
   await select(state.id, TFS[state.tf] ? state.tf : "1h");
   pollQuotes(); setInterval(pollQuotes, 10000);
+  setInterval(renderFresh, 1000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) { shownSince = Date.now(); pollQuotes(); } });
   setInterval(pollFast, 1000);
   // intraday: re-sync candles from Yahoo every minute (fixes live-built bars, fills gaps)
-  setInterval(() => { if (TFS[state.tf] < 86400) loadCandles(false); }, 60000);
+  let ticks = 0;                                  // 1W/1M: every 5 min is enough
+  setInterval(() => { if (!document.hidden && (TFS[state.tf] < 86400 || ++ticks % 5 === 0)) loadCandles(false); }, 60000);
 })();
 </script>
 </body>

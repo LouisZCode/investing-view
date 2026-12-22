@@ -9,13 +9,17 @@
     python3 manage.py history <name> [symbol] [n]   the last n changes (default 30): who, when, what
     python3 manage.py draw <name> <recipe> <SYMBOL> ...   agent drawings from docs/drawing-recipes.md (local test of
                                              what the MCP will do; drawn as agent "cli", --as <label> = as that agent):
-        zones    <SYMBOL> [years]            2-year risk zones (red = expensive half, green = cheap half)
-        discount <SYMBOL> [10,25,50]         lines below the 2-year high (under 25% red, else green)
+        zones    <SYMBOL> [years]            2-year risk zones (orange = expensive half, cyan = cheap half)
+        discount <SYMBOL> [10,25,50]         lines below the 2-year high (under 25% orange, else cyan)
         avg      <SYMBOL> <price> ["note"]   average buy price line
         buy|sell <SYMBOL> <YYYY-MM-DD> <price> ["text"]   trade pin; hover = exactly the text, e.g. "5% → 8%"
         list     <SYMBOL>                    all agent drawings on the symbol
         clear    <SYMBOL> [zones|discount|avg|pins|all|<id>]   remove (kept in the history)
         delete   <SYMBOL> <id,id,...>        remove by exact id (as shown by list)
+    python3 manage.py positions <name>       shares, average cost and trades per symbol
+    python3 manage.py trades-from-pins <name> [--write]   one-time: turn pins like "10 → 12.5 sh" + the broker line of the average
+                                             into recorded trades and positions (without --write: only show)
+    python3 manage.py recolor <name>         one-time: old red/green zones and discount lines -> orange/cyan
     python3 manage.py import <name>          watchlist.json -> <name>'s watchlist (replaces it, keeps the order);
                                              settings.json / drawings/ only where <name> has none yet (never overwrites)
 
@@ -109,6 +113,60 @@ def draw(a):
     print(f"drew {len(r['drew'])}, removed {len(r['deleted'])} as agent:{label} -> open {r['symbol']} in the browser (live within ~2 s)")
 
 
+def trades_from_pins(name, write):
+    """Pins drawn before trades existed carry "<shares before> → <shares after> sh"; the average line's hover text carries
+    "<broker> cost basis 100.00 USD · 10 sh (live, 2026-01-31)"."""
+    import re
+    import portfolio
+    uid = db.user_id(name)
+    have, broker = {t["symbol"] for t in db.trades(uid)}, db.broker_positions(uid)
+    for s in db.watchlist(uid) + db.watchlist(uid, "removed"):
+        rows, snap, skipped = [], None, 0
+        for d in db.get_drawings(uid, s["id"], "agent"):
+            m = re.search(r":(buy|sell)-(\d{4}-\d\d-\d\d)(-\d+)?$", d.get("id", ""))
+            t = re.fullmatch(r"\s*([\d.,]+) → ([\d.,]+)\s*sh\s*", d.get("tip", ""))
+            b = re.search(r"(\w+) cost basis ([\d.]+) \w+ · ([\d.]+) sh \(live, (\d{4}-\d\d-\d\d)\)", d.get("tip", ""))
+            if m and t:
+                a, z = (float(x.replace(",", "")) for x in t.groups())
+                rows.append((m[2], a if m[1] == "buy" else -a, {"side": m[1], "date": m[2], "qty": round(abs(z - a), 4), "price": d["points"][0]["price"],
+                                                               "note": "from pin"}))
+            elif m:
+                skipped += 1
+            if b:
+                snap = {"source": b[1], "avg": float(b[2]), "shares": float(b[3]), "as_of": b[4]}
+        rows = [r[2] for r in sorted(rows, key=lambda r: r[:2])]
+        if not rows and not snap:
+            continue
+        lots, realized, over = portfolio.fifo(rows)
+        n = sum(q for q, _ in lots)
+        print(f"{s['id']:6} {len(rows):3} trades, {skipped} unreadable | from trades {n:.2f} sh avg {sum(q * p for q, p in lots) / n if n else 0:.2f}"
+              + (f" | {snap['source']} {snap['shares']} sh avg {snap['avg']:.2f} ({snap['as_of']})" if snap else ""))
+        if not write:
+            continue
+        if s["id"] in have or s["id"] in broker:
+            print("       already recorded, skipped"); continue
+        if rows:
+            db.add_trades(uid, s, portfolio.check_trades(s, rows))
+        if snap:
+            db.set_position(uid, s, snap["shares"], snap["avg"], snap["as_of"], snap["source"])
+
+
+def recolor(name):
+    """Zones and discount lines drawn before 2026-12-22: red / green -> orange / cyan (same places, nothing else changes)."""
+    import recipes
+    uid, new = db.user_id(name), {"#ef5350": recipes.EXPENSIVE, "#26a69a": recipes.CHEAP}
+    for s in db.watchlist(uid) + db.watchlist(uid, "removed"):
+        up = []
+        for d in db.get_drawings(uid, s["id"], "agent"):
+            if ":zone-" in d.get("id", "") or ":discount-" in d.get("id", ""):
+                st = {k: new.get(v, v) if isinstance(v, str) else v for k, v in d["style"].items()}
+                if st != d["style"]:
+                    up.append({**d, "style": st})
+        if up:
+            db.patch_agent_drawings(uid, s["id"], up)
+            print(f"{s['id']}: {len(up)} drawings recolored")
+
+
 def main(a):
     db.init()
     show = "--show" in a
@@ -142,6 +200,14 @@ def main(a):
                      else (d.get("drawing") or d.get("after") or {}).get("kind", "") if e["action"].startswith("drawing") else "")
             print(f"{_t.strftime('%Y-%m-%d %H:%M', _t.localtime(e['time']))}  {e['actor']:22} {e['via']:4} "
                   f"{e['action']:17} {e['symbol'] or '':8} {extra}")
+    elif a[:1] == ["positions"] and len(a) == 2:
+        import portfolio
+        for s, p in portfolio.positions(db.user_id(a[1])).items():
+            print(f"{s:8} {p['shares']:>10} sh  avg {p['avg'] or 0:>10.2f}  {p['trades']:>3} trades  as of {p['as_of']} ({p['source']})")
+    elif a[:1] == ["trades-from-pins"] and len(a) in (2, 3):
+        trades_from_pins(a[1], a[2:] == ["--write"])
+    elif a[:1] == ["recolor"] and len(a) == 2:
+        recolor(a[1])
     elif a[:1] == ["draw"] and len(a) >= 4:
         draw(a[1:])
     elif a[:1] == ["import"] and len(a) == 2:

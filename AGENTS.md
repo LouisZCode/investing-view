@@ -6,13 +6,14 @@ Rules for any agent working in this repo. Read these first, in this order:
 3. `LEARNINGS.md`: traps and quirks already discovered (read before touching data sources)
 4. For drawing work: `docs/vendor/lightweight-charts-drawing/SKILL.md` (the plugin's own guide, matches the vendored version) + `docs/drawing-recipes.md` (the agreed recipes; agents draw only these unless Luis asks otherwise)
 
-## Current goal (updated 2026-12-11)
+## Current goal (updated 2026-12-22)
 A minimal, personal TradingView replacement with **no account limits** that doubles as the **canvas for Luis's finance LLM**.
 Done so far: watchlist, candles, extended hours, MAs, style panel, drawing engine (no toolbar), P/E column, earnings diamonds + hourly schedule, **accounts** (SQLite, login, per-user watchlist/settings/drawings).
 Direction (2026-12-08): a **personal multi-user app**: Luis + maybe a few friends, each with their own watchlist, drawings and agents. Agents connect through an **MCP server per user** (API key) to read that user's watchlist and draw on their symbols.
 Done 2026-12-08: watchlist editing (WL-001 add via "+", WL-002 remove with Undo, WL-003 drag), HIST-001 status + history (who/when/what, perpetual drawings), DRAW-002 agent layer + hover text + text editor, drawing recipes (`docs/drawing-recipes.md`, `recipes.py`, `manage.py draw`), **MCP v2 local** (`/mcp`, 16 tools incl. watchlist editing + batch pins, registered in Luis's pi).
 Done 2026-12-11: purple price line (UI-005), zoom kept on symbol switch (UI-004), port **8790** (OPS-002, jobapply has 8765), chart symbol price every **1 s** (UI-006 fast lane), layout follows the window size (UI-007), **menu bar app** `/Applications/Investing View.app` pinned in Luis's Dock (OPS-001: open = server + chart, Quit = server off).
-Next candidates (Luis picks): MCP-001 more tools (quotes/P/E/earnings) · DRAW-003 discount-% lines Luis drags himself · WL-005 search popup · FEATURE-007 buy zones (waits for his formulas) · FEATURE-008 trades + PnL.
+Done 2026-12-22 (AUDIT-001): price freshness + health check + backups, **positions and trades** (`portfolio.py`), one meaning per color, MCP v3 (22 tools), chart cache, offline tests.
+Next candidates (Luis picks): DRAW-003 discount-% lines Luis drags himself · WL-005 search popup · FEATURE-007 buy zones (waits for his formulas).
 The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs any manual UX himself.
 
 ## Project laws
@@ -23,7 +24,7 @@ The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs a
 5. **TradingView semantics for the watchlist.** Chg% = regular-session day change; Ext = extended-hours move only, empty during regular hours. Don't "fix" this into a total change.
 6. **Settings are data, not code.** User-visible look (colors, thickness, on/off) goes into `DEFAULTS` + the user's `settings` row via the panel, never hard-coded per user.
 10. **Everything per user goes through `db.py`.** Every `/api` data route acts on the authenticated user (`user["id"]`); market data (quotes, candles, EPS, earnings) stays shared. Schema changes = `CREATE TABLE IF NOT EXISTS` + `db.MIGRATIONS` (additive only); back up `data/iv.db` first; never drop user data without Luis's OK. **Nothing user-made is hard-deleted:** watchlist rows get `status = removed`, every change is logged to the append-only `events` table with `who` (actor + via). New write paths must pass `who`.
-7. **Test in the browser before claiming done.** Restart the server (`kill $(lsof -ti :8790)`, then `python3 server.py`, or `open "/Applications/Investing View.app"` to hand it back to the menu bar app), load the page, check the console for errors, verify the feature. Numbers in reports must come from the running app or files, not memory.
+7. **Test in the browser before claiming done.** Run `python3 -m unittest discover tests` first. Restart the server (`kill $(lsof -ti :8790)`, then `python3 server.py`, or `open "/Applications/Investing View.app"` to hand it back to the menu bar app), load the page, check the console for errors, verify the feature. Numbers in reports must come from the running app or files, not memory.
 8. **Doc law.** A change that alters how the system works updates `ARCHITECTURE.md` in the same commit. A new trap/quirk goes to `LEARNINGS.md` (dated). A finished situation moves to Solved in `todo_list.md` with date + commit.
 9. **No CLAUDE.md with content.** Rules live here.
 
@@ -59,6 +60,8 @@ The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs a
 | 2026-12-11 | Port **8790** instead of 8765 | jobapply also uses 8765; both projects must run side by side; moving Investing View touches only this repo |
 | 2026-12-11 | Fast lane: the chart's symbol polls every **1 s** (watchlist stays 10 s), 429 → 5 min pause | Luis wants to see the price move like on TradingView; Yahoo changes ~every 2 s; only one symbol fast keeps the load gentle (law 4). If it breaks: go to 2 s |
 | 2026-12-11 | Menu bar app (`ops/install_app.sh`, Swift) starts/stops the server; no LaunchAgent | Luis: one click to open, nothing running when not used; a real app bundle gets the Desktop permission (TCC) that blocked the LaunchAgent. Swift is macOS tooling outside the app itself, so law 1 (stdlib + one HTML) still holds |
+| 2026-12-22 | Trades are data (`trades`, `positions`), not pins; marks, average line and profit are computed; FIFO; the broker's own numbers win | Luis approved the audit's 5 proposals; pins carried shares only as text; FIFO matches the broker |
+| 2026-12-22 | One meaning per color: red/green = price only, orange = expensive, cyan = cheap, white = own trades/average, blue = MAs; watchlist follows the candle colors (switchable) | Red had five meanings; average line and SMA 200 were the same blue |
 
 ## Manager & Context Masters organization (installed 2026-12-04)
 

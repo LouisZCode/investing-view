@@ -3,6 +3,7 @@
 (`Authorization: Bearer iv_…`, from `python3 manage.py key add <name> <label>`): every tool acts on that user,
 and the key's label is the agent's name (drawings tagged `agent:<label>`, history actor `agent:<label>`, via `mcp`).
 
+v3 (2026-12-22): get_symbol_overview, trades + positions, compact price tables, strict input checks, tool annotations.
 v2 (2026-12-08, from the first real use): watchlist editing (add/remove/order in one call), daily prices for many
 symbols, the 4 drawing recipes (docs/drawing-recipes.md, code in recipes.py) incl. many pins per call, delete by id.
 Answers carry `structuredContent` (data) + the same as JSON text. `initialize` sends a short summary as `instructions`.
@@ -10,23 +11,27 @@ Answers carry `structuredContent` (data) + the same as JSON text. `initialize` s
 import datetime as dt
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 
 import db
 import pool
+import portfolio
 import recipes
 
-NAME, VERSION = "investingview", "2.0.0"
+NAME, VERSION = "investingview", "3.0.0"
 GUIDE = os.path.join(pool.ROOT, "docs", "drawing-recipes.md")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")   # we use only the stable base methods
 WHO = lambda u: {"actor": f"agent:{u['label']}", "via": "mcp"}
 
 INSTRUCTIONS = """Investing View = the person's own chart app; every tool acts on THEIR account, as you (your key's name).
 1. Watchlist: list_watchlist, search_symbols, add_symbols, remove_symbols (hidden, restorable by adding again), set_watchlist_order.
-2. Data: get_candles (1m, 1h, 1D, 1W, 1M), get_daily_closes (several symbols at once, also ones not on the list).
-3. Draw ONLY with the recipe tools: draw_risk_zones, draw_discount_lines, draw_average_line, draw_trade_pin / draw_trade_pins.
-   They compute levels, colors and label layout; re-running updates instead of duplicating. A pin's hover = exactly your text (e.g. "5% → 8%").
-4. Check with list_drawings (ids, colors, points); remove with delete_drawings(ids) or clear_drawings(what). Every change is logged.
-Colors: red = buy / expensive / −10%, blue = sell / average price, green = cheaper. Full rules: get_drawing_guide."""
+2. Start with get_symbol_overview (price, 2-year range, P/E, earnings, position). Raw prices: get_candles, get_daily_closes.
+3. Trades: record EVERY buy/sell with record_trades (safe to repeat) and, when you have the broker's numbers, set_position.
+   The chart then shows trade marks, average line and profit by itself: no pins or average line needed.
+4. Draw ONLY with the recipe tools: draw_risk_zones, draw_discount_lines (re-running updates instead of duplicating).
+   draw_average_line / draw_trade_pins are only for symbols without recorded trades.
+5. Check with list_drawings; remove with delete_drawings(ids) or clear_drawings(what). Every change is logged.
+Prices are always in the chart's currency (see `currency`). Full drawing rules: get_drawing_guide."""
 
 
 def _guide():
@@ -50,6 +55,23 @@ def _list(a, key):
     if not isinstance(v, list) or not v:
         raise ValueError(f"'{key}' must be a non-empty list")
     return v
+
+
+def _int(a, key, default, top):
+    try:
+        v = int(a.get(key, default))
+    except (TypeError, ValueError):
+        raise ValueError(f"'{key}' must be a whole number, got {a[key]!r}") from None
+    return max(1, min(v, top))
+
+
+def _table(bars, cols):
+    """Bars as columns + rows with rounded prices: about a third of the size of one object per bar."""
+    return {"columns": [c for c, _ in cols], "rows": [[f(b) for _, f in cols] for b in bars]}
+
+
+_p = lambda k: lambda b: round(b[k], 2 if b[k] >= 10 else 4)
+OHLCV = [("open", _p("open")), ("high", _p("high")), ("low", _p("low")), ("close", _p("close")), ("volume", lambda b: b["volume"])]
 
 
 def _resolve(s):
@@ -108,9 +130,7 @@ def t_add(u, a):
 
 def t_remove(u, a):
     def one(s):
-        d = db.symbol(str(s)) or db.symbol(str(s).upper()) or db.symbol_by_yahoo(str(s))
-        if not d:
-            raise ValueError(f"unknown symbol {s!r}")
+        d = _known(str(s))
         db.remove_from_watchlist(u["id"], d["id"], WHO(u))
         return d["id"]
     ok, failed = _each(_list(a, "symbols"), one)
@@ -126,31 +146,103 @@ def t_order(u, a):
 def t_candles(u, a):
     sid, tf = _sid(a), a.get("timeframe", "1W")
     sym = _resolve(sid)
-    n = max(1, min(int(a.get("limit", 200)), 1000))
+    n = _int(a, "limit", 200, 1000)
     if tf == "1D":
-        bars = pool.fetch_daily(sym, n * 1.5 + 10)["bars"][-n:]
-        return {"symbol": sym["id"], "timeframe": tf, "bars": bars}
+        d = pool.fetch_daily(sym, n * 1.5 + 10)
+        return {"symbol": sym["id"], "timeframe": tf, "currency": d.get("currency"),
+                **_table(d["bars"][-n:], [("date", lambda b: b["date"]), *OHLCV])}
     if tf not in pool.TIMEFRAMES:
-        raise ValueError(f"timeframe must be one of 1m, 1h, 1D, 1W, 1M")
-    bars = pool.fetch_candles(sym, tf)["bars"][-n:]
-    return {"symbol": sym["id"], "timeframe": tf, "bars": [dict(b, date=_iso(b["time"])) for b in bars]}
+        raise ValueError("timeframe must be one of 1m, 1h, 1D, 1W, 1M")
+    d = pool.fetch_candles(sym, tf)
+    cols = [("time_utc", lambda b: _iso(b["time"])[:16]), *OHLCV]
+    if tf in pool.INTRADAY:
+        cols.append(("session", lambda b: b.get("s", "regular")))
+    return {"symbol": sym["id"], "timeframe": tf, "currency": d.get("currency"), **_table(d["bars"][-n:], cols),
+            **({"warning": f"source not answering: data is {d['stale']} s old"} if d.get("stale") else {})}
+
+
+def _quiet(fn, x):
+    try:
+        fn(x)
+    except Exception:
+        pass
+
+
+def t_overview(u, a):
+    syms = _list(a, "symbols")
+    if len(syms) > 15:
+        raise ValueError("at most 15 symbols per call")
+    ok, failed = _each(syms, _resolve)
+    return {"symbols": portfolio.overviews(u["id"], ok), "failed": failed,
+            "note": "profit in the symbol's currency, without fees not recorded; range_2y.place_pct: 0 = 2-year low, 100 = 2-year high"}
+
+
+def t_positions(u, a):
+    return {"positions": portfolio.positions(u["id"]),
+            "note": "avg = cost per share (FIFO). as_of = last broker update or trade; source 'trades' = computed from trades only"}
+
+
+def t_record(u, a):
+    sym = _resolve(_sid(a))
+    rows = portfolio.check_trades(sym, _list(a, "trades"))
+    ids, dup = db.add_trades(u["id"], sym, rows, WHO(u))
+    return {"symbol": sym["id"], "recorded": len(ids), "ids": ids, "already_there": dup,
+            "position": portfolio.positions(u["id"]).get(sym["id"])}
+
+
+def t_trades(u, a):
+    d = _known(_sid(a))
+    return {"symbol": d["id"], "trades": [{k: t[k] for k in ("id", "side", "date", "qty", "price", "fees", "note")} for t in db.trades(u["id"], d["id"])]}
+
+
+def t_untrade(u, a):
+    ids = _list(a, "ids")
+    try:
+        ids = [int(i) for i in ids]
+    except (TypeError, ValueError):
+        raise ValueError("'ids' must be trade ids (numbers) from list_trades") from None
+    db.remove_trades(u["id"], ids, WHO(u))
+    return {"removed": ids}
+
+
+def t_setpos(u, a):
+    sym, today = _resolve(_sid(a)), dt.date.today()
+    shares = portfolio.number(a.get("shares"), "shares", zero=True)
+    avg = portfolio.number(a.get("avg_price") or 0, "avg_price", zero=shares == 0)
+    try:
+        day = dt.date.fromisoformat(str(a.get("as_of") or today))
+    except ValueError:
+        raise ValueError("as_of must be YYYY-MM-DD") from None
+    if day > today:
+        raise ValueError("as_of is in the future")
+    db.set_position(u["id"], sym, shares, avg, day.isoformat(), str(a.get("source") or "broker")[:40], WHO(u))
+    return {"symbol": sym["id"], "position": portfolio.positions(u["id"]).get(sym["id"])}
+
+
+def _known(s):
+    d = db.symbol(s) or db.symbol(s.upper()) or db.symbol_by_yahoo(s)
+    if not d:
+        raise ValueError(f"unknown symbol {s!r}")
+    return d
 
 
 def t_closes(u, a):
     syms = _list(a, "symbols")
     if len(syms) > 25:
         raise ValueError("at most 25 symbols per call")
-    days = max(1, min(int(a.get("days", 30)), 3650))
+    days = _int(a, "days", 30, 3650)
     def one(s):
         sym = _resolve(s)
         bars = pool.fetch_daily(sym, days * 1.5 + 10)["bars"][-days:]
-        return {"symbol": sym["id"], "yahoo": sym.get("yahoo"), "closes": [{"date": b["date"], "close": b["close"]} for b in bars]}
+        return {"symbol": sym["id"], "yahoo": sym.get("yahoo"), "closes": [[b["date"], _p("close")(b)] for b in bars]}
+    with ThreadPoolExecutor(max_workers=5) as ex:             # warm the shared cache in parallel, then collect in order
+        list(ex.map(lambda s: _quiet(one, s), syms))
     ok, failed = _each(syms, one)
     return {"days": days, "symbols": ok, "failed": failed}
 
 
 def t_zones(u, a):
-    return recipes.risk_zones(u["id"], _sid(a), u["label"], float(a.get("years", 2)), via="mcp")
+    return recipes.risk_zones(u["id"], _sid(a), u["label"], portfolio.number(a.get("years", 2), "years"), via="mcp")
 
 
 def t_discount(u, a):
@@ -160,14 +252,14 @@ def t_discount(u, a):
 def t_avg(u, a):
     if "price" not in a:
         raise ValueError("'price' (the average buy price) is required")
-    return recipes.average_line(u["id"], _sid(a), u["label"], float(a["price"]), str(a.get("note", "")), via="mcp")
+    return recipes.average_line(u["id"], _sid(a), u["label"], portfolio.number(a["price"], "price"), str(a.get("note", "")), via="mcp")
 
 
 def t_pin(u, a):
     for k in ("side", "date", "price"):
         if k not in a:
             raise ValueError(f"'{k}' is required")
-    return recipes.trade_pin(u["id"], _sid(a), u["label"], str(a["side"]), str(a["date"]), float(a["price"]),
+    return recipes.trade_pin(u["id"], _sid(a), u["label"], str(a["side"]), str(a["date"]), a["price"],
                              str(a.get("text") or a.get("note") or ""), via="mcp")
 
 
@@ -192,7 +284,25 @@ SYMS = {"type": "array", "items": {"type": "string"}, "description": "symbol ids
 PIN = {"type": "object", "required": ["side", "date", "price"], "properties": {
     "side": {"type": "string", "enum": ["buy", "sell"]}, "date": {"type": "string", "description": "YYYY-MM-DD (exchange date)"},
     "price": {"type": "number"}, "text": {"type": "string", "description": "the whole hover text, e.g. \"5% → 8%\""}}}
+TRADE = {"type": "object", "required": ["side", "date", "qty", "price"], "additionalProperties": False, "properties": {
+    "side": {"type": "string", "enum": ["buy", "sell"]}, "date": {"type": "string", "description": "YYYY-MM-DD (exchange date)"},
+    "qty": {"type": "number", "description": "shares, fractions allowed"},
+    "price": {"type": "number", "description": "per share, in the chart's currency, split-adjusted"},
+    "fees": {"type": "number"}, "note": {"type": "string", "description": "optional, e.g. why"}}}
 TOOLS = [
+    ("get_symbol_overview", "START HERE. Price (with delay/market state), 2-year range, P/E, last + next earnings and the person's position "
+     "with profit, for up to 15 symbols in one call.", {"symbols": SYMS}, ["symbols"], t_overview),
+    ("get_positions", "All positions of the person: shares, average cost, realized profit, and how current they are.", {}, [], t_positions),
+    ("record_trades", "Save real buys/sells of one symbol (all or nothing). The chart draws marks, average and profit from them. Safe to repeat: "
+     "a trade with the same side, date, qty and price is not added twice.",
+     {"symbol": SYM, "trades": {"type": "array", "items": TRADE}}, ["symbol", "trades"], t_record),
+    ("list_trades", "Recorded trades of one symbol with ids, oldest first.", {"symbol": SYM}, ["symbol"], t_trades),
+    ("remove_trades", "Hide wrongly recorded trades by id (kept in the history).",
+     {"ids": {"type": "array", "items": {"type": "integer"}}}, ["ids"], t_untrade),
+    ("set_position", "Save the broker's own numbers (shares + average cost at the end of a day). They win over the trade list; later trades are "
+     "added on top. shares 0 = closed.",
+     {"symbol": SYM, "shares": {"type": "number"}, "avg_price": {"type": "number"}, "as_of": {"type": "string", "description": "YYYY-MM-DD, default today"},
+      "source": {"type": "string", "description": "e.g. \"IBKR\""}}, ["symbol", "shares"], t_setpos),
     ("get_drawing_guide", "The full drawing rules (colors, ids, label layout). Only needed for details beyond the instructions.",
      {}, [], t_guide),
     ("list_watchlist", "The person's watchlist in order, with last price, day change % and pre/post-market move %.",
@@ -205,22 +315,22 @@ TOOLS = [
      {"symbols": SYMS}, ["symbols"], t_remove),
     ("set_watchlist_order", "Set the watchlist order in one call: the listed symbols first in this order, any unlisted ones keep their order after them.",
      {"symbols": {"type": "array", "items": {"type": "string"}, "description": "symbol ids in the wanted order"}}, ["symbols"], t_order),
-    ("get_candles", "Price history (OHLCV) for one symbol, newest last, with dates. 1D = daily candles.",
+    ("get_candles", "Price history for one symbol as columns + rows, newest last. 1D = daily candles.",
      {"symbol": SYM, "timeframe": {"type": "string", "enum": ["1m", "1h", "1D", "1W", "1M"], "description": "default 1W"},
       "limit": {"type": "integer", "description": "last N bars (default 200, max 1000)"}}, ["symbol"], t_candles),
-    ("get_daily_closes", "Daily closing prices for up to 25 symbols in one call (also symbols not on the watchlist).",
+    ("get_daily_closes", "Daily closing prices for up to 25 symbols in one call, as [date, close] pairs (also symbols not on the watchlist).",
      {"symbols": SYMS, "days": {"type": "integer", "description": "last N trading days (default 30, max 3650)"}}, ["symbols"], t_closes),
-    ("draw_risk_zones", "Recipe: red (expensive) and green (cheaper) halves of the last N years' high–low range. "
+    ("draw_risk_zones", "Recipe: orange (expensive) and cyan (cheaper) halves of the last N years' high–low range. "
      "Returns the high, low and middle with dates.",
      {"symbol": SYM, "years": {"type": "number", "description": "window in years (default 2)"}}, ["symbol"], t_zones),
-    ("draw_discount_lines", "Recipe: lines at −10% (red), −25% and −50% (green) below the 2-year high; label = the %, exact price on hover.",
+    ("draw_discount_lines", "Recipe: lines at −10% (orange), −25% and −50% (cyan) below the 2-year high; label = the %, exact price on hover.",
      {"symbol": SYM, "levels": {"type": "array", "items": {"type": "integer"}, "description": "percentages, default [10, 25, 50]"}},
      ["symbol"], t_discount),
-    ("draw_average_line", "Recipe: blue line at the person's average buy price, label \"Avg <price>\".",
+    ("draw_average_line", "Recipe: white line at an average buy price. Not needed when trades or a position are recorded.",
      {"symbol": SYM, "price": {"type": "number"}, "note": {"type": "string", "description": "optional extra hover text"}},
      ["symbol", "price"], t_avg),
-    ("draw_trade_pin", "Recipe: one buy (red) or sell (blue) pin on a trading day; hover = exactly `text` (e.g. \"5% → 8%\"). "
-     "Same side + day again = update. For many pins use draw_trade_pins.",
+    ("draw_trade_pin", "Recipe: one buy or sell pin on a trading day (prefer record_trades); hover = exactly `text` (e.g. \"5% → 8%\"). "
+     "Same side + day + price again = update. For many pins use draw_trade_pins.",
      {"symbol": SYM, "side": {"type": "string", "enum": ["buy", "sell"]},
       "date": {"type": "string", "description": "YYYY-MM-DD (exchange date)"}, "price": {"type": "number"},
       "text": {"type": "string", "description": "the whole hover text, e.g. \"5% → 8%\""}},
@@ -238,8 +348,25 @@ TOOLS = [
 BY_NAME = {t[0]: t for t in TOOLS}
 
 
+READS = {"get_drawing_guide", "list_watchlist", "search_symbols", "get_candles", "get_daily_closes", "get_symbol_overview", "get_positions",
+         "list_trades", "list_drawings"}
+
+
+def _args(name, schema, required, args):
+    """Unknown or missing arguments -> one clear sentence (a typo must not silently fall back to a default)."""
+    if not isinstance(args, dict):
+        raise ValueError("arguments must be an object")
+    bad, miss = [k for k in args if k not in schema], [k for k in required if args.get(k) is None]
+    if bad:
+        raise ValueError(f"{name}: unknown argument {', '.join(map(repr, bad))}; allowed: {', '.join(schema) or 'none'}")
+    if miss:
+        raise ValueError(f"{name}: missing {', '.join(map(repr, miss))}")
+    return args
+
+
 def tool_list():
     return [{"name": n, "description": d,
+             "annotations": {"readOnlyHint": n in READS, "destructiveHint": False, "idempotentHint": True},
              "inputSchema": {"type": "object", "properties": p, "required": r, "additionalProperties": False}}
             for n, d, p, r, _ in TOOLS]
 
@@ -251,7 +378,7 @@ def call(user, name, args):
     if not t:
         return {"content": [{"type": "text", "text": f"unknown tool {name!r}"}], "isError": True}
     try:
-        res = t[4](user, args or {})
+        res = t[4](user, _args(name, t[2], t[3], args or {}))
     except (ValueError, LookupError, TypeError) as e:
         return {"content": [{"type": "text", "text": str(e)}], "isError": True}
     except Exception as e:                                   # network etc.

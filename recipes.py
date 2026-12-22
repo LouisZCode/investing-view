@@ -11,8 +11,11 @@ import datetime as dt
 
 import db
 import pool
+import portfolio
 
-RED, BLUE, GREEN = "#ef5350", "#2962ff", "#26a69a"
+# one meaning per color (2026-12-22): orange = expensive, cyan = cheap, white = the person's own position + buys,
+# grey = sells. Red / green belong to the candles, blue to the moving averages.
+EXPENSIVE, CHEAP, MINE, SOLD = "#ff9800", "#4dd0e1", "#e8eaed", "#90939c"
 MINUS = "\u2212"                                   # true minus sign for labels: −25%
 
 
@@ -42,16 +45,16 @@ def _daily(sym, years=2):
     d = pool.fetch_daily(sym, years * 365.25)
     if len(d["bars"]) < 2:
         raise ValueError(f"no daily candles for {sym['id']}")
-    return d["bars"], d["offset"]
+    return d["bars"], d["offset"], d.get("currency")
 
 
 def window(sid, years=2):
     """The recipe window: start/end bar times and the highest high / lowest low with their dates."""
     sym = _sym(sid)
-    bars, off = _daily(sym, years)
+    bars, off, cur = _daily(sym, years)
     hi = max(bars, key=lambda b: b["high"])
     lo = min(bars, key=lambda b: b["low"])
-    return {"sym": sym, "off": off, "t0": bars[0]["time"], "t1": bars[-1]["time"], "bars": bars,
+    return {"sym": sym, "off": off, "currency": cur, "t0": bars[0]["time"], "t1": bars[-1]["time"], "bars": bars,
             "high": hi["high"], "high_t": hi["time"], "low": lo["low"], "low_t": lo["time"]}
 
 
@@ -71,7 +74,7 @@ def _save(uid, sid, label, via, upsert, delete=(), summary=""):
 
 # ---------------------------------------------------------------- recipes
 def risk_zones(uid, sid, label, years=2, via="cli"):
-    """Recipe 3: red half (high → middle) and green half (middle → low) of the `years` range, see-through, no text,
+    """Recipe 3: orange half (high → middle) and cyan half (middle → low) of the `years` range, see-through, no text,
     extended to both chart edges (the price band, not the time window, is what matters)."""
     w = window(sid, years)
     sym, mid = w["sym"], round((w["high"] + w["low"]) / 2, 4)
@@ -81,14 +84,14 @@ def risk_zones(uid, sid, label, years=2, via="cli"):
         "points": [{"time": w["t0"], "price": top}, {"time": w["t1"], "price": bottom}],
         "style": {"color": color, "width": 0, "fillBackground": True, "backgroundColor": color,
                   "transparency": 85, "extendLeft": True, "extendRight": True}}
-    up = [zone("zone-expensive", hi, mid, RED), zone("zone-cheap", mid, lo, GREEN)]
+    up = [zone("zone-expensive", hi, mid, EXPENSIVE), zone("zone-cheap", mid, lo, CHEAP)]
     s = (f"{sym['id']} {years:g}-year range: high {_fmt(sym, hi)} ({_date(w, w['high_t'])}), "
          f"low {_fmt(sym, lo)} ({_date(w, w['low_t'])}), middle {_fmt(sym, mid)}")
     return _save(uid, sym["id"], label, via, up, summary=s)
 
 
 def discount_lines(uid, sid, label, levels=(10, 25, 50), years=2, via="cli"):
-    """Recipe 4: lines at high × (1 − p). Under 25% red, 25% and more green. Label = only the % on the right,
+    """Recipe 4: lines at high × (1 − p). Under 25% orange, 25% and more cyan. Label = only the % on the right,
     no axis price box, exact price in the hover text. Old levels of this agent that are not in `levels` go."""
     levels = sorted({int(p) for p in levels})
     if not levels or any(not 0 < p < 100 for p in levels):
@@ -97,7 +100,7 @@ def discount_lines(uid, sid, label, levels=(10, 25, 50), years=2, via="cli"):
     sym, hi = w["sym"], w["high"]
     up = []
     for p in levels:
-        price, color = round(hi * (1 - p / 100), 4), RED if p < 25 else GREEN
+        price, color = round(hi * (1 - p / 100), 4), EXPENSIVE if p < 25 else CHEAP
         up.append({"id": f"{label}:discount-{p}", "kind": "horizontal-line",
                    "points": [{"time": w["t1"], "price": price}],
                    "style": {"color": color, "width": 2, "text": f"{MINUS}{p}%", "textColor": color,
@@ -110,24 +113,27 @@ def discount_lines(uid, sid, label, levels=(10, 25, 50), years=2, via="cli"):
     return _save(uid, sym["id"], label, via, up, old, s)
 
 
+HIDDEN_NOTE = " (note: a position is recorded for this symbol, so the chart shows its own trade marks and average line instead)"
+
+
 def average_line(uid, sid, label, price, note="", years=2, via="cli"):
-    """Recipe 2: blue line at the average buy price, label "Avg <price>" in the middle of the window, no axis box."""
+    """Recipe 2: white line at the average buy price, label "Avg <price>" in the middle of the window, no axis box."""
     w = window(sid, years)
-    sym, price = w["sym"], float(price)
+    sym, price = w["sym"], portfolio.number(price, "price")
     txt = f"Avg {_fmt(sym, price)}"
     up = [{"id": f"{label}:avg", "kind": "trend-line",
            "points": [{"time": w["t0"], "price": price}, {"time": w["t1"], "price": price}],
-           "style": {"color": BLUE, "width": 2, "text": txt, "textColor": BLUE, "extendLeft": True, "extendRight": True,
+           "style": {"color": MINE, "width": 2, "text": txt, "textColor": MINE, "extendLeft": True, "extendRight": True,
                      "horzLabelsAlign": "center", "vertLabelsAlign": "bottom", "showPriceLabels": False},
            "tip": f"Average buy price {_fmt(sym, price)}" + (f"\n{note}" if note else "")}]
-    return _save(uid, sym["id"], label, via, up, summary=f"{sym['id']} {txt}")
+    return _save(uid, sym["id"], label, via, up, summary=f"{sym['id']} {txt}" + HIDDEN_NOTE * (sym["id"] in portfolio.positions(uid)))
 
 
 def trade_pins(uid, sid, label, pins, via="cli"):
     """Recipe 1, many at once: each pin = {side: buy|sell, date: YYYY-MM-DD (exchange day), price, text}.
-    Buy = red, sell = blue, placed on that day's daily candle. Hover text = exactly `text` (Luis 2026-12-08: only the
+    Buy = white, sell = grey, placed on that day's daily candle. Hover text = exactly `text` (Luis 2026-12-08: only the
     exposure change, e.g. "5% → 8%"); without text: "BUY · 8 Dec 2025 @ 181.49". Ids `<label>:buy-YYYY-MM-DD`:
-    the same side + day again = update; several of one side on one day in the same call get -2, -3."""
+    the same side + day + price again = update; another price on the same day = another pin (-2, -3)."""
     if not isinstance(pins, (list, tuple)) or not pins:
         raise ValueError("'pins' must be a non-empty list of {side, date, price, text}")
     rows = []
@@ -141,25 +147,32 @@ def trade_pins(uid, sid, label, pins, via="cli"):
             day = dt.date.fromisoformat(str(p["date"]))
         except ValueError:
             raise ValueError(f"pin {k + 1}: date must be YYYY-MM-DD, got {p['date']!r}") from None
-        rows.append((side, day, float(p["price"]), str(p.get("text") or p.get("note") or "")))
+        rows.append((side, day, portfolio.number(p["price"], f"pin {k + 1}: price"), str(p.get("text") or p.get("note") or "")))
     years = max(2, (dt.date.today() - min(r[1] for r in rows)).days / 365.25 + 0.1)
     w = window(sid, years)
     sym = w["sym"]
     by_day = {_day(b["time"], w["off"]).date(): b for b in w["bars"]}
-    up, seen, lines = [], {}, []
+    portfolio.check_prices(sym, {"bars": w["bars"], "currency": w["currency"]}, [(r[1].isoformat(), r[2]) for r in rows], "pin")
+    taken = {d["id"]: d["points"][0]["price"] for d in _mine(uid, sym["id"], label) if d.get("kind") == "pin"}
+    up, used, lines = [], set(), []
     for k, (side, day, price, text) in enumerate(rows):
         bar = by_day.get(day)
         if not bar:
             near = min(by_day, key=lambda d: abs((d - day).days))
             raise ValueError(f"pin {k + 1}: {sym['id']} has no trading day on {day}; nearest: {near} (nothing was drawn)")
-        rid = f"{side}-{day}"
-        seen[rid] = seen.get(rid, 0) + 1
-        rid += f"-{seen[rid]}" if seen[rid] > 1 else ""
+        base, n = f"{side}-{day}", 1
+        while True:                                     # first free name, or the pin with the same price (= update)
+            rid = base + (f"-{n}" if n > 1 else "")
+            if rid not in used and taken.get(f"{label}:{rid}", price) == price:
+                break
+            n += 1
+        used.add(rid)
         head = f"{side.upper()} · {_date(w, bar['time'])} @ {_fmt(sym, price)}"
         up.append({"id": f"{label}:{rid}", "kind": "pin", "points": [{"time": bar["time"], "price": price}],
-                   "style": {"color": RED if side == "buy" else BLUE}, "tip": text or head})
+                   "style": {"color": MINE if side == "buy" else SOLD}, "tip": text or head})
         lines.append(f"{head}" + (f" · {text}" if text else ""))
     s = f"{sym['id']}: {len(up)} pin(s)" + ("\n" + "\n".join(lines) if len(lines) <= 5 else f", {lines[0]} … {lines[-1]}")
+    s += HIDDEN_NOTE * (sym["id"] in portfolio.positions(uid))
     return _save(uid, sym["id"], label, via, up, summary=s)
 
 

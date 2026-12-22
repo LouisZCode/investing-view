@@ -6,6 +6,7 @@ Users are created on the command line:  python3 manage.py user add <name>
 import hashlib
 import hmac
 import json
+import math
 import os
 import secrets
 import sqlite3
@@ -41,6 +42,16 @@ CREATE TABLE IF NOT EXISTS events (              -- append-only history: never U
   via TEXT NOT NULL,                             -- 'web' | 'api' | 'mcp' | 'cli'
   action TEXT NOT NULL,                          -- watchlist.add/remove/move/import, drawing.add/edit/delete
   symbol TEXT, details TEXT);                    -- details = JSON (positions, full drawing snapshots)
+CREATE TABLE IF NOT EXISTS trades (              -- every buy/sell; never deleted (status 'removed')
+  id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  symbol_id TEXT NOT NULL REFERENCES symbols(id), side TEXT NOT NULL, date TEXT NOT NULL,   -- buy|sell, exchange day
+  qty REAL NOT NULL, price REAL NOT NULL, fees REAL NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'active', created INTEGER NOT NULL, created_by TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS trades_user_symbol ON trades (user_id, symbol_id, date);
+CREATE TABLE IF NOT EXISTS positions (           -- what the broker says (shares + cost basis) at the end of `as_of`
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, symbol_id TEXT NOT NULL REFERENCES symbols(id),
+  shares REAL NOT NULL, avg REAL NOT NULL, as_of TEXT NOT NULL, source TEXT NOT NULL DEFAULT '',
+  updated INTEGER NOT NULL, updated_by TEXT NOT NULL, PRIMARY KEY (user_id, symbol_id));
 CREATE INDEX IF NOT EXISTS events_user_symbol ON events (user_id, symbol, time);
 """
 CLI = {"actor": "user", "via": "cli"}             # who = {"actor", "via"} of the change; manage.py = Luis on the terminal
@@ -360,6 +371,8 @@ def _save_layer(con, uid, sid, layer, old, data, who):
 
 def put_drawings(uid, sid, data, layer="user", who=CLI):
     """Replace the whole array for user + symbol + layer (the browser's own `user` layer)."""
+    if not finite(data):
+        raise ValueError("a drawing contains a number that is not finite (NaN or Infinity)")
     with connect() as con, tx(con):
         _save_layer(con, uid, sid, layer, _layer(con, uid, sid, layer), data, who)
 
@@ -372,9 +385,18 @@ def agent_rev(uid, sid, con=None):
                      "AND json_extract(details, '$.layer') = 'agent'", (uid, sid)).fetchone()[0]
 
 
+def finite(v):
+    """No NaN / Infinity anywhere: they are not JSON, so one of them would make the browser drop the whole layer."""
+    if isinstance(v, float):
+        return math.isfinite(v)
+    return all(map(finite, v.values() if isinstance(v, dict) else v)) if isinstance(v, (dict, list, tuple)) else True
+
+
 def _check_drawing(d):
     if not isinstance(d, dict) or not isinstance(d.get("kind"), str) or not isinstance(d.get("points"), list):
         raise ValueError("each drawing needs a 'kind' (string) and 'points' (list of {time, price})")
+    if not finite(d):
+        raise ValueError("a drawing contains a number that is not finite (NaN or Infinity)")
     if "tip" in d and not isinstance(d["tip"], str):
         raise ValueError("'tip' (hover text) must be a string")
 
@@ -415,3 +437,92 @@ def replace_agent_drawings(uid, sid, data, who):
         mine = [d.get("id") for d in _layer(con, uid, sid, "agent") if d.get("group") == agent]
     keep = {d.get("id") for d in data if d.get("id")}
     return patch_agent_drawings(uid, sid, data, [i for i in mine if i not in keep], who)
+
+
+# ---------- trades + broker positions (FEATURE-008; the math is in portfolio.py)
+def trades(uid, sid=None):
+    """Active trades, oldest first: [{id, symbol, side, date, qty, price, fees, note, by}]."""
+    q, args = "SELECT * FROM trades WHERE user_id = ? AND status = 'active'", [uid]
+    if sid:
+        q += " AND symbol_id = ?"; args.append(sid)
+    with connect() as con:
+        return [{"id": r["id"], "symbol": r["symbol_id"], "side": r["side"], "date": r["date"], "qty": r["qty"], "price": r["price"],
+                 "fees": r["fees"], "note": r["note"], "by": r["created_by"]} for r in con.execute(q + " ORDER BY date, id", args)]
+
+
+def add_trades(uid, d, rows, who=CLI):
+    """Add trades of symbol definition `d` in one transaction. The same side + day + qty + price again is not added
+    twice (an agent may safely send its whole list again). -> (added ids, number already there)."""
+    ids, dup, now = [], 0, int(time.time())
+    with connect() as con, tx(con):
+        if not con.execute("SELECT 1 FROM symbols WHERE id = ?", (d["id"],)).fetchone():
+            upsert_symbol(d, con)
+        have = {}
+        for r in con.execute("SELECT side, date, qty, price FROM trades WHERE user_id = ? AND symbol_id = ? AND status = 'active'", (uid, d["id"])):
+            k = tuple(r); have[k] = have.get(k, 0) + 1
+        for t in rows:
+            k = (t["side"], t["date"], float(t["qty"]), float(t["price"]))
+            if have.get(k, 0) > 0:                        # two equal rows in ONE call are two real trades
+                have[k] -= 1; dup += 1
+                continue
+            cur = con.execute("INSERT INTO trades (user_id, symbol_id, side, date, qty, price, fees, note, created, created_by) "
+                              "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", (uid, d["id"], *k, float(t.get("fees") or 0), t.get("note") or "", now, who["actor"]))
+            ids.append(cur.lastrowid)
+            log_event(con, uid, who, "trade.add", d["id"], {"id": cur.lastrowid, **{x: t.get(x) for x in ("side", "date", "qty", "price", "fees", "note")}})
+    return ids, dup
+
+
+def remove_trades(uid, ids, who=CLI):
+    """Hide trades by id (kept, status 'removed'). An unknown id -> ValueError, nothing changes."""
+    with connect() as con, tx(con):
+        for i in ids:
+            r = con.execute("SELECT symbol_id FROM trades WHERE id = ? AND user_id = ? AND status = 'active'", (int(i), uid)).fetchone()
+            if not r:
+                raise ValueError(f"no trade with id {i} (nothing removed)")
+            con.execute("UPDATE trades SET status = 'removed' WHERE id = ?", (int(i),))
+            log_event(con, uid, who, "trade.remove", r["symbol_id"], {"id": int(i)})
+
+
+def broker_positions(uid):
+    with connect() as con:
+        return {r["symbol_id"]: {"shares": r["shares"], "avg": r["avg"], "as_of": r["as_of"], "source": r["source"]}
+                for r in con.execute("SELECT * FROM positions WHERE user_id = ?", (uid,))}
+
+
+def set_position(uid, d, shares, avg, as_of, source="", who=CLI):
+    with connect() as con, tx(con):
+        if not con.execute("SELECT 1 FROM symbols WHERE id = ?", (d["id"],)).fetchone():
+            upsert_symbol(d, con)
+        old = con.execute("SELECT shares, avg, as_of, source FROM positions WHERE user_id = ? AND symbol_id = ?", (uid, d["id"])).fetchone()
+        new = {"shares": shares, "avg": avg, "as_of": as_of, "source": source}
+        con.execute("INSERT INTO positions (user_id, symbol_id, shares, avg, as_of, source, updated, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT(user_id, symbol_id) DO UPDATE SET shares = excluded.shares, avg = excluded.avg, as_of = excluded.as_of, "
+                    "source = excluded.source, updated = excluded.updated, updated_by = excluded.updated_by",
+                    (uid, d["id"], shares, avg, as_of, source, int(time.time()), who["actor"]))
+        log_event(con, uid, who, "position.set", d["id"], {"before": dict(old) if old else None, "after": new})
+
+
+def trade_rev(uid):
+    """Changes whenever a trade or position of this user changes (the open page polls it)."""
+    with connect() as con:
+        return con.execute("SELECT COALESCE(MAX(id), 0) FROM events WHERE user_id = ? AND (action LIKE 'trade.%' OR action LIKE 'position.%')",
+                           (uid,)).fetchone()[0]
+
+
+# ---------- daily backup
+def backup(keep=14):
+    """One consistent copy per day in data/backups/ (the newest `keep` stay). -> path, or None when today's exists."""
+    folder = os.path.join(os.path.dirname(DB), "backups")
+    path = os.path.join(folder, time.strftime("iv-%Y-%m-%d.db"))
+    if os.path.exists(path):
+        return None
+    os.makedirs(folder, exist_ok=True)
+    src, dst = connect(), sqlite3.connect(path + ".tmp")
+    try:
+        src.backup(dst)
+    finally:
+        dst.close(); src.close()
+    os.replace(path + ".tmp", path)
+    for f in sorted(f for f in os.listdir(folder) if f.startswith("iv-") and f.endswith(".db"))[:-keep]:
+        os.remove(os.path.join(folder, f))
+    return path

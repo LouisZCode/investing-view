@@ -11,8 +11,11 @@ Run directly to fill ./data with daily candles for all symbols:
     python3 pool.py
 """
 import datetime
+import gzip
+import http.client
 import json
 import os
+import queue
 import re
 import subprocess
 import time
@@ -20,6 +23,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import threading
+import zoneinfo
 from concurrent.futures import ThreadPoolExecutor
 
 import db
@@ -66,10 +70,9 @@ TYPES = {"EQUITY": "stock", "ETF": "etf", "INDEX": "index", "CURRENCY": "fx", "C
 
 def search(q):
     """Yahoo symbol search (keyless) -> [{yahoo, name, type, exchange}] for chartable types."""
-    url = "https://query1.finance.yahoo.com/v1/finance/search?" + urllib.parse.urlencode(
-        {"q": q, "quotesCount": 10, "newsCount": 0, "listsCount": 0})
+    path = "/v1/finance/search?" + urllib.parse.urlencode({"q": q, "quotesCount": 10, "newsCount": 0, "listsCount": 0})
     out = []
-    for r in _get_json(url).get("quotes", []):
+    for r in _yahoo_json(path).get("quotes", []):
         if r.get("quoteType") in TYPES and r.get("isYahooFinance") and r.get("symbol"):
             out.append({"yahoo": r["symbol"], "name": " ".join((r.get("longname") or r.get("shortname") or "").split()),
                         "type": TYPES[r["quoteType"]], "exchange": r.get("exchDisp") or r.get("exchange") or ""})
@@ -105,6 +108,42 @@ def _get_json(url, timeout=15):
         return json.load(r)
 
 
+YAHOO = "query1.finance.yahoo.com"
+_conns = queue.LifoQueue(maxsize=8)                      # open Yahoo connections, reused (no new TLS handshake per call)
+
+
+def _yahoo_json(path):
+    """GET from Yahoo over a reused connection, gzip (1h chart: 158 KB instead of 623 KB).
+    A connection Yahoo closed meanwhile is replaced; HTTP errors raise urllib's HTTPError as before."""
+    while True:
+        try:
+            con, reused = _conns.get_nowait(), True
+        except queue.Empty:
+            con, reused = http.client.HTTPSConnection(YAHOO, timeout=15), False
+        try:
+            con.request("GET", path, headers={**UA, "Accept-Encoding": "gzip"})
+            r = con.getresponse()
+            body = r.read()
+        except TimeoutError:
+            con.close()
+            raise
+        except (http.client.HTTPException, OSError):
+            con.close()
+            if reused:
+                continue
+            raise
+        if r.will_close:
+            con.close()
+        else:
+            try:
+                _conns.put_nowait(con)
+            except queue.Full:
+                con.close()
+        if r.status != 200:
+            raise urllib.error.HTTPError(f"https://{YAHOO}{path}", r.status, r.reason, r.headers, None)
+        return json.loads(gzip.decompress(body) if r.headers.get("Content-Encoding") == "gzip" else body)
+
+
 def _yahoo_chart(ticker, interval, rng, prepost=False):
     params = {"interval": interval, "includePrePost": "true" if prepost else "false"}
     if rng == "all" or isinstance(rng, int):
@@ -113,8 +152,7 @@ def _yahoo_chart(ticker, interval, rng, prepost=False):
     else:
         params["range"] = rng
     q = urllib.parse.urlencode(params)
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{urllib.parse.quote(ticker)}?{q}"
-    return _get_json(url)["chart"]["result"][0]
+    return _yahoo_json(f"/v8/finance/chart/{urllib.parse.quote(ticker)}?{q}")["chart"]["result"][0]
 
 
 def _num(v):
@@ -148,7 +186,40 @@ def _session_classifier(meta):
 
 
 # ---------------------------------------------------------------- candles
+class Cache:
+    """In-memory, per key: a value younger than `ttl` is reused, two callers of one key cost one request, and when the
+    source fails the last good value is returned with `stale` = its age in seconds (instead of an error)."""
+    def __init__(self):
+        self.data, self.locks, self.lock = {}, {}, threading.Lock()
+
+    def get(self, key, ttl, fn):
+        with self.lock:
+            lock = self.locks.setdefault(key, threading.Lock())
+        with lock:
+            hit = self.data.get(key)
+            if hit and time.time() - hit[0] < ttl:
+                return hit[1]
+            try:
+                val = fn()
+            except Exception as e:
+                if not hit:
+                    raise
+                return {**hit[1], "stale": int(time.time() - hit[0]), "error_source": str(e)}
+            self.data[key] = (time.time(), val)
+            return val
+
+
+_candles, _dailies = Cache(), Cache()
+CANDLE_TTL = {"1m": 20, "1h": 45, "1W": 300, "1M": 300}   # the live price keeps the last bar current in between
+DAILY_TTL = 300
+
+
 def fetch_candles(sym, tf="1h"):
+    """Chart candles, cached for CANDLE_TTL seconds (shared by all users and agents)."""
+    return _candles.get((sym["id"], tf), CANDLE_TTL[tf], lambda: _load_candles(sym, tf))
+
+
+def _load_candles(sym, tf):
     interval, rng = TIMEFRAMES[tf]
     r = _yahoo_chart(sym["yahoo"], interval, rng, prepost=tf in INTRADAY)
     ts = r.get("timestamp") or []
@@ -178,17 +249,17 @@ def fetch_candles(sym, tf="1h"):
         if s:
             bar["s"] = s                                # "pre" / "post"
         bars.append(bar)
-    out = {"id": sym["id"], "tf": tf, "source": "yahoo", "ticker": sym["yahoo"],
-           "tz": r["meta"].get("exchangeTimezoneName"), "fetched": int(time.time()), "bars": bars}
-    os.makedirs(DATA, exist_ok=True)
-    with open(os.path.join(DATA, f"{sym['id']}_{tf}.json"), "w") as f:
-        json.dump(out, f)
-    return out
+    return {"id": sym["id"], "tf": tf, "source": "yahoo", "ticker": sym["yahoo"], "currency": r["meta"].get("currency"),
+            "tz": r["meta"].get("exchangeTimezoneName"), "fetched": int(time.time()), "bars": bars}
 
 
 def fetch_daily(sym, days=730):
     """Daily candles of the last `days` days (not a chart timeframe; for agents + drawing recipes).
     -> {"id", "tz", "offset", "bars": [{time (UTC, market open), date (exchange day), open, high, low, close, volume}]}"""
+    return _dailies.get((sym["id"], int(days)), DAILY_TTL, lambda: _load_daily(sym, days))
+
+
+def _load_daily(sym, days):
     r = _yahoo_chart(sym["yahoo"], "1d", int(days) + 1)
     q, off = r["indicators"]["quote"][0], r["meta"].get("gmtoffset", 0)
     bars = []
@@ -202,13 +273,35 @@ def fetch_daily(sym, days=730):
             continue
         bars.append({"time": t, "date": day, "open": o, "high": h, "low": l, "close": c,
                      "volume": (q.get("volume") or [0] * (i + 1))[i] or 0})
-    return {"id": sym["id"], "tz": r["meta"].get("exchangeTimezoneName"), "offset": off, "bars": bars}
+    return {"id": sym["id"], "tz": r["meta"].get("exchangeTimezoneName"), "offset": off,
+            "currency": r["meta"].get("currency"), "bars": bars}
 
 
 # ---------------------------------------------------------------- quotes
 def _tradegate(isin):
     d = _get_json(f"https://www.tradegate.de/refresh.php?isin={isin}", timeout=8)
     return {"last": _num(d["last"]), "chg": _num(d["delta"]), "src": "tradegate"}
+
+
+BERLIN = zoneinfo.ZoneInfo("Europe/Berlin")
+
+
+def _tradegate_time(meta, now=None):
+    """(time of the price, is Tradegate open). Tradegate sends no trade time: during its hours (7:30-22:00 on a day
+    Xetra trades) the price is from now; otherwise it is the last close at 22:00. Without this a closed market would
+    keep drawing new candles on the 1m/1h chart."""
+    now = now or time.time()
+    t = datetime.datetime.fromtimestamp(now, BERLIN)
+    day = lambda ts: datetime.datetime.fromtimestamp(ts, BERLIN).date()
+    reg = (meta.get("currentTradingPeriod") or {}).get("regular") or {}
+    trades = lambda d: d.weekday() < 5 and (d != t.date() or "start" not in reg or day(reg["start"]) == d)
+    mins = t.hour * 60 + t.minute
+    if trades(t.date()) and 450 <= mins < 1320:
+        return int(now), True
+    d = t.date() if trades(t.date()) and mins >= 1320 else t.date() - datetime.timedelta(days=1)
+    while not trades(d):
+        d -= datetime.timedelta(days=1)
+    return int(datetime.datetime(d.year, d.month, d.day, 21, 59, 59, tzinfo=BERLIN).timestamp()), False
 
 
 def fetch_quote(sym):
@@ -220,6 +313,9 @@ def fetch_quote(sym):
                pre-market -> yesterday's session change, regular -> today's live change,
                post-market -> today's final change
     ext_chg  extended-hours move vs the regular close it follows (%); None in regular hours
+    open     is this market trading right now (regular or pre/post)
+    delay    minutes the source runs behind while the regular market is open (VIX ~15, WTI ~10), else 0
+    cur      currency of the price
     """
     r = _yahoo_chart(sym["yahoo"], "1m", "1d", prepost=True)
     m = r["meta"]
@@ -227,7 +323,13 @@ def fetch_quote(sym):
     prev = m.get("chartPreviousClose") or m.get("previousClose")
     quote = {"id": sym["id"], "last": reg, "reg": reg, "session": None,
              "chg": (reg / prev - 1) * 100 if prev else None,
-             "ext": None, "ext_chg": None, "src": "yahoo", "time": m.get("regularMarketTime")}
+             "ext": None, "ext_chg": None, "src": "yahoo", "time": m.get("regularMarketTime"),
+             "cur": m.get("currency")}
+    now, per = time.time(), m.get("currentTradingPeriod") or {}
+    inside = lambda n: n in per and per[n]["start"] <= now < per[n]["end"]
+    quote["open"] = inside("regular") or bool(m.get("hasPrePostMarketData")) and (inside("pre") or inside("post"))
+    late = now - max(quote["time"] or 0, per["regular"]["start"]) if inside("regular") else 0
+    quote["delay"] = round(late / 60) if late > 300 else 0
 
     # Extended hours (US stocks/ETFs): is the latest 1m bar a pre/post bar?
     if m.get("hasPrePostMarketData"):
@@ -250,38 +352,53 @@ def fetch_quote(sym):
         try:
             quote.update(_tradegate(live["isin"]))
             quote["reg"] = quote["last"]
-            quote["time"] = int(time.time())
+            quote["time"], quote["open"] = _tradegate_time(m)
+            quote["delay"] = 0
         except Exception as e:  # keep the Yahoo quote if Tradegate fails
             quote["live_error"] = str(e)
     return quote
 
 
 _quote_cache = {"t": 0, "data": None}
+_quote_lock = threading.Lock()
+_good = {}                                              # id -> last quote that worked
+_backoff = {"until": 0.0}                               # after a Yahoo 429 ("too many requests")
+BACKOFF_S = 300                                         # fast lane pauses 5 min, the list polls once a minute
+
+
+def _note_429(e):
+    if getattr(e, "code", None) == 429 and time.time() > _backoff["until"]:
+        _backoff["until"] = time.time() + BACKOFF_S
+        print(f"[quotes] Yahoo 429: slowing down for {BACKOFF_S // 60} min", flush=True)
 
 
 def fetch_all_quotes(max_age=10):
-    if _quote_cache["data"] and time.time() - _quote_cache["t"] < max_age:
-        return _quote_cache["data"]
-    syms = load_symbols()
+    """Quotes of every watched symbol. A symbol whose source fails keeps its last good quote plus `error`, so the
+    page can show the old price AND say that it is old."""
+    with _quote_lock:
+        if time.time() < _backoff["until"]:
+            max_age = max(max_age, 60)
+        if _quote_cache["data"] and time.time() - _quote_cache["t"] < max_age:
+            return _quote_cache["data"]
 
-    def safe(s):
-        try:
-            return fetch_quote(s)
-        except Exception as e:
-            return {"id": s["id"], "error": str(e)}
+        def safe(s):
+            try:
+                q = _good[s["id"]] = fetch_quote(s)
+                return q
+            except Exception as e:
+                _note_429(e)
+                return {**_good.get(s["id"], {"id": s["id"]}), "error": str(e)}
 
-    with ThreadPoolExecutor(max_workers=8) as ex:
-        data = list(ex.map(safe, syms))
-    _quote_cache.update(t=time.time(), data=data)
-    return data
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            data = list(ex.map(safe, load_symbols()))
+        _quote_cache.update(t=time.time(), data=data)
+        return data
 
 
 # ---------- fast lane (UI-006): the symbol on the chart, every 1 s (the watchlist stays on the 10 s cache above)
 FAST_TTL = 1.0          # shared per symbol: several tabs / users on one symbol still cost 1 request per second
-BACKOFF_S = 300         # after a Yahoo 429 ("too many requests") the fast lane pauses 5 min
 _fast = {}              # id -> {"t": fetched_at, "q": quote}
 _fast_lock = threading.Lock()
-_backoff = {"until": 0.0}
 
 
 def fetch_fast_quote(sym):
@@ -298,9 +415,7 @@ def fetch_fast_quote(sym):
         try:
             q = fetch_quote(sym)
         except urllib.error.HTTPError as e:
-            if e.code == 429:
-                _backoff["until"] = now + BACKOFF_S
-                print(f"[quotes] Yahoo 429: fast lane paused {BACKOFF_S // 60} min", flush=True)
+            _note_429(e)
             raise
         if c and (q.get("time") or 0) < (c["q"].get("time") or 0):
             q = c["q"]                                  # out-of-order answer: keep the newer one
@@ -400,7 +515,9 @@ def fetch_eps(sym, max_age=EPS_MAX_AGE):
         for concept in ("EarningsPerShareDiluted", "EarningsPerShareBasic"):
             try:
                 d = _sec_json(f"https://data.sec.gov/api/xbrl/companyconcept/CIK{cik:010d}/us-gaap/{concept}.json")
-            except urllib.error.HTTPError:
+            except urllib.error.HTTPError as e:
+                if e.code != 404:                        # SEC problem, not "no data": don't cache "no P/E" for 12 h
+                    raise
                 continue
             q = _quarterly_eps(d.get("units", {}).get("USD/shares", []))
             ends = sorted(q)[-4:]
@@ -421,13 +538,35 @@ NASDAQ_HDR = {"User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) App
               "Chrome/120 Safari/537.36", "Accept": "application/json"}
 EARNINGS = os.path.join(DATA, "earnings.json")
 EARNINGS_MAX_AGE = 24 * 3600
+EARNINGS_RETRY = 6 * 3600      # a refresh without Nasdaq (`partial`) is retried sooner
 _earn_lock = threading.Lock()
+_nasdaq_down = {"until": 0.0}
 
 
 def _nasdaq(path):
+    """Nasdaq sometimes lets non-browser clients hang (seen 2026-12-22). Short timeout, and after a failure no
+    further call for an hour: a refresh of the whole list must not wait for it symbol by symbol."""
+    if time.time() < _nasdaq_down["until"]:
+        raise OSError("Nasdaq did not answer, paused")
     req = urllib.request.Request("https://api.nasdaq.com/api/" + path, headers=NASDAQ_HDR)
-    with urllib.request.urlopen(req, timeout=15) as r:
-        return json.load(r).get("data") or {}
+    try:
+        with urllib.request.urlopen(req, timeout=6) as r:
+            return json.load(r).get("data") or {}
+    except urllib.error.HTTPError:
+        raise
+    except (OSError, http.client.HTTPException):
+        _nasdaq_down["until"] = time.time() + 3600
+        print("[earnings] Nasdaq does not answer: paused 1 h, saved results are kept", flush=True)
+        raise
+
+
+def _estimate_next(past, today=None):
+    """Next release from last year's date (+52 weeks, same weekday) when Nasdaq has none."""
+    today = today or datetime.date.today()
+    c = [datetime.date.fromisoformat(p["date"]) + datetime.timedelta(days=364) for p in past]
+    c = [d for d in c if d >= today]
+    return {"date": min(c).isoformat(), "estimated": True, "basis": "last year's date", "when": None,
+            "forecast": None, "quarter": None} if c else None
 
 
 def _mdy(s):
@@ -461,10 +600,37 @@ def _earnings_stale(hit):
     nxt = (hit.get("next") or {}).get("date")
     today = datetime.date.today().isoformat()
     # the next date has passed -> fetch the result (hourly at most) until Nasdaq moves to the following date
-    return age > EARNINGS_MAX_AGE or (nxt is not None and nxt < today and age > 3600)
+    return age > (EARNINGS_RETRY if hit.get("partial") else EARNINGS_MAX_AGE) or (nxt is not None and nxt < today and age > 3600)
+
+
+_refreshing = set()
+
+
+def get_earnings(sym):
+    """For the page and agents: what is saved, at once. A due refresh runs in the background (`refreshing`: true)."""
+    hit = _load_earnings().get(sym["id"])
+    if not _earnings_stale(hit):
+        return hit
+    sid = sym["id"]
+    with _earn_lock:
+        start = sid not in _refreshing
+        _refreshing.add(sid)
+
+    def run():
+        try:
+            fetch_earnings(sym)
+        except Exception as e:
+            print(f"[earnings] {sid}: {e}", flush=True)
+        finally:
+            with _earn_lock:
+                _refreshing.discard(sid)
+    if start:
+        threading.Thread(target=run, daemon=True).start()
+    return {**(hit or {"id": sid, "past": [], "next": None}), "refreshing": True}
 
 
 def fetch_earnings(sym, force=False):
+    """Refresh when due (blocking: scheduler / background thread). A failing Nasdaq never erases saved results."""
     hit = _load_earnings().get(sym["id"])
     if not force and not _earnings_stale(hit):
         return hit
@@ -480,18 +646,21 @@ def fetch_earnings(sym, force=False):
         try:
             rows = (_nasdaq(f"company/{ticker}/earnings-surprise").get("earningsSurpriseTable") or {}).get("rows") or []
         except Exception:
-            rows = []
+            rows, res["partial"] = [], True
         for r in rows:
             d = _mdy(r["dateReported"])
             key = next((x for x in past if abs(_days(x, d)) <= 3), d)     # same release, SEC date may differ by a day
             past.setdefault(key, {"date": key}).update(
                 eps=_f(r.get("eps")), forecast=_f(r.get("consensusForecast")),
                 surprise=_f(r.get("percentageSurprise")), quarter=r.get("fiscalQtrEnd"))
+        for old in (hit or {}).get("past", []):          # keep every result we ever had (Nasdaq serves only the last 4)
+            if old.get("eps") is not None and past.get(old["date"], {}).get("eps") is None:
+                past[old["date"]] = old
         res["past"] = sorted(past.values(), key=lambda x: x["date"])
         try:
             txt = _nasdaq(f"analyst/{ticker}/earnings-date").get("reportText") or ""
         except Exception:
-            txt = ""
+            txt, res["partial"] = "", True
         m = re.search(r"(\d{1,2}/\d{1,2}/\d{4})", txt)
         if m:
             fc = re.search(r"consensus EPS forecast for the quarter is \$?(\(?\d+(?:\.\d+)?\)?)", txt)
@@ -502,6 +671,10 @@ def fetch_earnings(sym, force=False):
                                    "before open" if "before market open" in txt or "pre-market" in txt else None,
                            "forecast": _f(fc.group(1)) if fc else None,
                            "quarter": qt.group(1) if qt else None}
+        elif res.get("partial") and ((hit or {}).get("next") or {}).get("date", "") >= datetime.date.today().isoformat():
+            res["next"] = hit["next"]
+        else:
+            res["next"] = _estimate_next(res["past"])
     with _earn_lock:                                      # read-modify-write of the shared file
         allc = _load_earnings()
         allc[sym["id"]] = res

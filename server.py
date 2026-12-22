@@ -17,6 +17,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import db
 import mcp_tools
 import pool
+import portfolio
 
 PORT = int(os.environ.get("PORT", 8790))
 STATIC = os.path.join(pool.ROOT, "static")
@@ -40,7 +41,10 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def _json(self, obj, code=200, cookie=None):
-        body = json.dumps(obj).encode()
+        try:
+            body = json.dumps(obj, allow_nan=False).encode()
+        except ValueError:                                # NaN / Infinity is not JSON: send null instead of breaking the page
+            body = json.dumps(json.loads(json.dumps(obj), parse_constant=lambda _: None)).encode()
         self.send_response(code)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
@@ -93,6 +97,17 @@ class Handler(SimpleHTTPRequestHandler):
             return
         return self._json(out)
 
+    def _health(self):
+        """Can this process still read its files and its database? (2026-12-16: a running server had lost both for 16 h)"""
+        problem = None
+        try:
+            with open(os.path.join(STATIC, "index.html")) as f:
+                f.read(1)
+            db.list_users()
+        except Exception as e:
+            problem = str(e)
+        return self._json({"app": "investingview", "ok": not problem, "problem": problem}, 503 if problem else 200)
+
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
         if url.path == "/mcp":                           # no server-to-client stream (spec: 405 is allowed)
@@ -102,7 +117,12 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             return
         q = dict(urllib.parse.parse_qsl(url.query))
-        user = self._user()
+        if url.path == "/api/health":                    # no login: the menu bar app checks files + database with it
+            return self._health()
+        try:
+            user = self._user()
+        except Exception as e:
+            return self._json({"error": f"database not readable: {e}"}, 503)
         if url.path in ("/", "/index.html") and not user:
             return self._redirect("/login.html")
         if url.path.startswith("/api/") and not user:
@@ -131,7 +151,14 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._json({"drawings": db.get_drawings(user["id"], sid, "agent"), "rev": db.agent_rev(user["id"], sid)})
                 return self._json(db.get_drawings(user["id"], sid))
             if url.path == "/api/drawings/rev":            # live refresh: the chart polls this every 2 s
-                return self._json({"rev": db.agent_rev(user["id"], known_symbol(q.get("id", "")))})
+                return self._json({"rev": db.agent_rev(user["id"], known_symbol(q.get("id", ""))), "trades": db.trade_rev(user["id"])})
+            if url.path == "/api/positions":               # all positions; with ?id= also that symbol's trades
+                sid = known_symbol(q["id"]) if q.get("id") else None
+                return self._json({"positions": portfolio.positions(user["id"]), "rev": db.trade_rev(user["id"]),
+                                   "trades": db.trades(user["id"], sid) if sid else []})
+            if url.path == "/api/range":                   # 2-year high / low for the position panel
+                sym = pool.symbol_by_id(known_symbol(q.get("id", "")))
+                return self._json(portfolio.price_range(sym))
             if url.path == "/api/fundamentals":
                 sym = pool.symbol_by_id(q.get("id", ""))
                 if not sym:
@@ -141,7 +168,7 @@ class Handler(SimpleHTTPRequestHandler):
                 sym = pool.symbol_by_id(q.get("id", ""))
                 if not sym:
                     return self._json({"error": "unknown symbol"}, 400)
-                return self._json(pool.fetch_earnings(sym))
+                return self._json(pool.get_earnings(sym))   # at once; refreshes in the background
             if url.path == "/api/quotes":                  # shared 10 s cache, filtered to this user's list
                 mine = {s["id"] for s in db.watchlist(user["id"])}
                 return self._json([x for x in pool.fetch_all_quotes() if x["id"] in mine])
@@ -217,16 +244,21 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"error": str(e)}, 400)
 
     def log_message(self, fmt, *args):  # quieter console
-        if not any(p in str(args[0] if args else "") for p in ("/api/quotes", "/api/settings", "/api/drawings")):
+        if not any(p in str(args[0] if args else "") for p in ("/api/quote", "/api/settings", "/api/drawings", "/api/health", "/api/positions", "/login.html")):
             super().log_message(fmt, *args)
 
 
 def scheduler():
-    """Earnings calendar + EPS refresh: 10 s after start, then hourly. Each pass only hits the network for
+    """Daily database backup + earnings calendar + EPS refresh: 10 s after start, then hourly. Each pass only hits the network for
     what is due: calendar older than 24 h, a passed earnings date (result), or a pending 10-Q (every 6 h)."""
     time.sleep(10)
+    log = lambda m: print(time.strftime("%H:%M ") + m, flush=True)
     while True:
-        pool.refresh_all(log=lambda m: print(time.strftime("%H:%M ") + m, flush=True))
+        for job in (lambda: (p := db.backup()) and log(f"[backup] {p}"), lambda: pool.refresh_all(log=log)):
+            try:
+                job()
+            except Exception as e:                        # one failed pass must not end the scheduler for good
+                log(f"[schedule] failed, next try in 1 h: {e}")
         time.sleep(3600)
 
 

@@ -30,7 +30,7 @@ flowchart LR
     end
     subgraph Local["Local, gitignored (data/)"]
         DB["iv.db (SQLite, db.py)<br/>users · sessions · api_keys · symbols<br/>watchlist · settings · drawings (per user)"]
-        DATA["data/*.json (cache)"]
+        DATA["earnings.json, backups/"]
     end
     CLI["manage.py<br/>user add / passwd / key add / import"] --> DB
     AGENT["Agent (MCP-001, planned)<br/>Bearer API key"] -.-> API
@@ -51,7 +51,7 @@ flowchart LR
     POOL -- "next earnings date, last 4 results" --> NQ
     SCHED["scheduler thread<br/>(hourly, in server.py)"] --> POOL
     POOL -- "symbol catalog, watched symbols" --> DB
-    POOL -- "writes (not read yet)" --> DATA
+    POOL -- "earnings calendar" --> DATA
     API -- "auth + per-user data" --> DB
     UI --> LWC
     LCD --> LWC
@@ -66,7 +66,9 @@ flowchart LR
 | File | Tracked in git | Role |
 |---|---|---|
 | `server.py` | ✅ | HTTP server: static files + `/api/*` routes, login (cookie) / API-key auth, `POST /mcp` (agents), hourly scheduler thread. |
-| `mcp_tools.py` | ✅ | MCP server logic (JSON-RPC 2.0 by hand, stdlib): `initialize` (+ the drawing guide as `instructions`), `tools/list`, `tools/call`, `ping`; 9 tools (§11.5). Called in-process by `server.py`. |
+| `mcp_tools.py` | ✅ | MCP server logic (JSON-RPC 2.0 by hand, stdlib): `initialize`, `tools/list`, `tools/call`, `ping`; 22 tools (§11.5), strict argument checks. Called in-process by `server.py`. |
+| `portfolio.py` | ✅ | Positions and profit (FEATURE-008): FIFO over the recorded trades, broker snapshot + later trades, trade validation, 2-year range, `overview` (everything an agent needs about a symbol). |
+| `tests/test_core.py` | ✅ | Offline tests (throwaway database, no network): `python3 -m unittest discover tests`. |
 | `db.py` | ✅ | SQLite store (stdlib `sqlite3`): schema, scrypt passwords, sessions, API keys, catalog, per-user watchlist/settings/drawings. |
 | `ops/install_app.sh`, `ops/menubar/*.swift` | ✅ | macOS menu bar app (OPS-001): starts/stops the server, opens the chart; the build output lives only in `/Applications`, never in git. |
 | `manage.py` | ✅ | Account CLI: `user add/passwd/list/del`, `key add`, `history`, `import` (old files → an account), `draw` (the drawing recipes from the terminal = local test of the MCP tools). |
@@ -81,7 +83,7 @@ flowchart LR
 | `watchlist.example.json` | ✅ | Starter watchlist (5 generic symbols) for every new account. |
 | `data/iv.db` (+ `-wal`, `-shm`) | ❌ personal | **The database**: accounts + every user's watchlist, settings, drawings. Back it up. |
 | `watchlist.json` / `settings.json` / `drawings/` | ❌ personal | **Legacy** (before accounts). No longer read by the app; only `manage.py import` reads them. |
-| `data/*.json` | ❌ cache | Last fetched candles per `<id>_<tf>.json` (write-only, PERF-001) + `earnings.json`. |
+| `data/earnings.json`, `data/backups/` | ❌ cache / personal | Earnings calendar; daily database copies (last 14). Candles are cached in memory only (older `data/<id>_<tf>.json` files are unused). |
 | `README.md` | ✅ | User-facing: how to run, watchlist format. |
 | `ARCHITECTURE.md` / `todo_list.md` / `LEARNINGS.md` | ✅ | Project memory: how it works / what's next / what we learned. |
 
@@ -104,16 +106,19 @@ flowchart LR
 | POST | `/api/watchlist/add` | the symbol definition | body `{yahoo}`; reuses the catalog entry if that Yahoo ticker exists (keeps `live`), else builds one from Yahoo chart metadata (404 → 400 "Yahoo has no chart"); appended at the end; a removed row is reactivated; already active = no change |
 
 Every write route (add, remove, move, drawings) logs to `events` with the caller's actor/via.
-| GET | `/api/candles?id=<id>&tf=<1m\|1h\|1W\|1M>` | `{id, tf, source, ticker, tz, fetched, bars[]}` | always a fresh Yahoo fetch; also written to `data/` |
+| GET | `/api/health` | `{app, ok, problem}`, `503` when the server can't read its page or database | no login; the menu bar app asks every 5 s |
+| GET | `/api/positions[?id=]` | `{positions: {id: {shares, avg, as_of, source, realized, trades, incomplete}}, trades[], rev}` | `trades` = those of `id` |
+| GET | `/api/range?id=` | `{high, high_date, low, low_date, …}` | 2-year range from daily candles |
+| GET | `/api/candles?id=<id>&tf=<1m\|1h\|1W\|1M>` | `{id, tf, source, ticker, tz, fetched, bars[]}` | short in-memory cache; if Yahoo fails, the last good candles with `stale` (seconds) + `error_source` |
 | GET | `/api/quotes` | array of quotes, one per symbol on **this user's** list | shared fetch of all watched symbols (8 parallel), **cached 10 s** |
 | GET | `/api/quote?id=<id>` | one quote (same fields) or `{id, backoff: s}` | **fast lane (UI-006)**: the chart polls its symbol every 1 s while the tab is visible; shared 1 s cache per symbol; an answer with an older trade time than the one served is dropped; a Yahoo 429 pauses the fast lane 5 min (the 10 s list poll keeps running) |
 | GET | `/api/settings` | this user's settings or `{}` | |
 | GET | `/api/fundamentals?id=<id>` | `{eps, quarters[{end, eps}], entity, concept, source, pending}` or `{eps: null, reason}` | trailing-12-month diluted EPS from SEC EDGAR, cached 12 h in memory (6 h while `pending`) |
-| GET | `/api/earnings?id=<id>` | `{past[{date, eps?, forecast?, surprise?, quarter?}], next{date, estimated, when, forecast, quarter} \| null, fetched}` | from `data/earnings.json`, refetched when due |
+| GET | `/api/earnings?id=<id>` | `{past[{date, eps?, forecast?, surprise?, quarter?}], next{date, estimated, when, forecast, quarter} \| null, fetched, refreshing?}` | **answers at once** from `data/earnings.json`; when due it refreshes in the background (`refreshing: true` → the page asks again after 4 s) |
 | POST | `/api/settings` | `{ok:true}` | body = full settings object; must be a JSON object |
 | GET | `/api/drawings?id=<id>` | this user's own drawings (layer `user`) or `[]` | id must be in the symbol catalog |
 | GET | `/api/drawings?id=<id>&layer=agent` | `{drawings, rev}` | all agents' drawings for the symbol + the layer revision |
-| GET | `/api/drawings/rev?id=<id>` | `{rev}` | agent-layer revision = id of its newest drawing event (0 = none); the chart polls it every 2 s |
+| GET | `/api/drawings/rev?id=<id>` | `{rev, trades}` | `rev` = id of the newest agent drawing event, `trades` = of the newest trade / position event; the chart polls it every 2 s |
 | POST | `/api/drawings?id=<id>` | browser: `{ok:true}`; agent key: `{rev, clean}` | body = whole array. **Browser** → its `user` layer (`[]` deletes the row). **Agent key** → that agent's own set in the `agent` layer (its drawings not in the body are deleted, other agents' stay; missing `id` → `ag_…`, `group` forced to `agent:<key label>`). An agent asking for `layer=user` → 400 |
 | POST | `/api/drawings/patch?id=<id>` | `{rev, clean}` | body `{upsert: [drawings], delete: [ids], rev}`, agent layer only. Browser: edit/delete any agent drawing (no new ones); agent: only its own group. `clean` = nobody else changed the layer since `rev` |
 
@@ -135,6 +140,8 @@ Candles / fundamentals / earnings accept any symbol in the shared catalog (not o
 | `symbols` | `id` | `def` = the symbol definition JSON below (shared catalog) |
 | `watchlist` | (`user_id`, `symbol_id`) | `pos` (REAL, display order; REAL so drag-reorder can insert between two rows), `status` (`active` \| `removed`: rows are **never deleted**, removed = hidden), `added_at`/`added_by`, `removed_at`/`removed_by` (actor) |
 | `settings` | `user_id` | `data` = settings JSON |
+| `trades` | `id` | one buy or sell: `user_id`, `symbol_id`, `side`, `date`, `qty`, `price`, `fees`, `note`, `status` (`active` \| `removed`, never deleted) |
+| `positions` | (`user_id`, `symbol_id`) | the broker's own numbers: `shares`, `avg`, `as_of`, `source` |
 | `drawings` | (`user_id`, `symbol_id`, `layer`) | `data` = the plugin array; `layer` = `user` (browser) or `agent` (reserved for MCP-001, so agent and user never overwrite each other) |
 | `events` | `id` (autoincrement) | **append-only history** (HIST-001): `time`, `user_id`, `actor` (`user` \| `agent:<key label>`), `via` (`web` \| `api` \| `mcp` \| `cli`), `action` (`watchlist.add/remove/move/import`, `drawing.add/edit/delete`), `symbol`, `details` JSON (positions; full drawing for add/delete, before+after for edit). Never UPDATEd or DELETEd (only cascades when a whole user is deleted) |
 
@@ -155,7 +162,7 @@ WAL mode (browser + scheduler + agents read while one writes). Passwords/tokens/
 ```json
 {"time": 1796396400, "open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0, "volume": 0, "s": "pre"}
 ```
-- `time` = UTC seconds, bar **start**. The frontend adds `TZ_SHIFT` so the axis shows local time.
+- `time` = UTC seconds, bar **start**. The frontend shows local time with `toLocal` / `toUTC` (offset of that date, so summer and winter bars are both right).
 - `s` = `"pre"` / `"post"` only on 1m/1h extended-hours bars (absent = regular session).
 
 ### Quote (from `/api/quotes`)
@@ -167,13 +174,15 @@ WAL mode (browser + scheduler + agents read while one writes). Passwords/tokens/
 | `chg` | regular-session day change % (TradingView semantics, see §7) |
 | `ext`, `ext_chg` | extended-hours price / % vs the regular close; `null` during regular hours |
 | `src` | `"yahoo"` or `"tradegate"` |
-| `time` | UTC seconds of `last` |
+| `time` | UTC seconds of `last` (Tradegate, market closed: the last close) |
+| `open`, `delay`, `cur` | market open now · minutes the source runs behind (VIX 15, WTI 10) · currency |
+| `error` | the source failed; the other fields are the last good values. The page marks a price "old" after 45 s without a good answer |
 
 ### Settings (`settings` table, per user)
 ```json
 {"candles": {"up": "#ef5350", "down": "#26a69a", "priceLine": "#ab47bc"},   // priceLine "" = last candle's color
  "mas": {"sma50": {"on": true, "color": "#42a5f5", "width": 2}, "sma200": {...}, "ema20": {...}, "ema50": {...}},
- "agentDrawings": true, "fit": false, "fitMargins": {"top": 0.1, "bottom": 0.08}}
+ "wlColors": "candles", "trades": true, "agentDrawings": true, "fit": false, "fitMargins": {"top": 0.1, "bottom": 0.08}}
 ```
 Defaults live in `index.html` (`DEFAULTS`); the file only overrides. Missing keys fall back to defaults.
 
@@ -227,7 +236,7 @@ Example agent buy pin (the main use: every buy/sell with how it changed the expo
    - 1m/1h: real bars start on `ALIGN` boundaries (60 s / 1800 s). An off-boundary bar within one `STEP` of the previous bar is merged into it; otherwise snapped to the boundary.
    - 1W/1M: a gap shorter than `MIN_STEP` (6 d / 27 d) = duplicate → merged.
 4. Tag each 1m/1h bar with session `s` via `_session_classifier(meta)` using `meta.tradingPeriods`.
-5. Write `data/<id>_<tf>.json`, return.
+5. Return; `pool.Cache` keeps it in memory for a short time and serves the last good answer if the next fetch fails. Yahoo connections are reused and compressed.
 
 ### `fetch_eps(sym)` (P/E column)
 1. Skip tickers with `.` `^` `=` `-` (Xetra, indices, futures, FX, crypto) → `reason`.
@@ -239,7 +248,7 @@ Example agent buy pin (the main use: every buy/sell with how it changed the expo
 
 ### Earnings calendar + schedule (`fetch_earnings`, `refresh_all`, `server.scheduler`)
 - `past`: SEC `submissions` → every 8-K with item **2.02** (earnings release) = date. Nasdaq `earnings-surprise` adds EPS / consensus / surprise % to the last 4 (matched to the SEC date ±3 days). Nasdaq EPS is **adjusted**; the P/E stays on SEC GAAP.
-- `next`: Nasdaq `analyst/<sym>/earnings-date` text → date, `estimated` (Zacks algorithm, not confirmed), `when` (before open / after close), consensus forecast. `null` when Nasdaq has no date yet.
+- `next`: Nasdaq `analyst/<sym>/earnings-date` text → date, `estimated`, `when`, consensus forecast. No answer → last year's date + 52 weeks (`estimated`, `basis`). **A failure never overwrites saved results**; after one, Nasdaq is left alone for 1 h (6 s timeout).
 - Saved in `data/earnings.json` (cache, gitignored). Stale when older than 24 h, or hourly once `next.date` has passed (to pick up the result and the following date).
 - `fetch_eps` adds `pending` = the latest earnings date when it is > 70 days after the latest SEC quarter end (company reported, 10-Q not filed yet) → EPS re-checked every 6 h instead of 12 h.
 - `server.scheduler()`: daemon thread, first pass 10 s after start, then hourly: `refresh_all` = `fetch_earnings` + `fetch_eps` for every watchlist symbol (0.3 s apart). Cached calls cost nothing; the network is hit only when due. Logs `[schedule]` lines for pending 10-Qs. Runs only while the server runs (OPS-001).
@@ -270,10 +279,14 @@ loops:    every 10 s  pollQuotes → renderWatchlist + applyLive
 | `select(id, tf)` | **all at once** (2026-12-08): sets `want` (the clicked row lights up at once), fetches candles + (on a symbol change) both drawing layers + earnings + EPS **in parallel**, waits for candles/drawings/earnings, then swaps in **one synchronous step**: `state`, header, price precision, `applyCandles`, `applyDrawings`, E diamonds. **Same timeframe keeps the zoom** (`captureView` / `restoreView`, UI-004): at the live edge = same number of bars + right gap; scrolled into history = same dates (a younger stock without those dates → latest 150 bars). A timeframe change jumps to the latest 150 bars. Until then the previous chart stays untouched. P/E (own column) fills in when its fetch lands. A newer click wins (`want` check) |
 | `state` / `want` | `state` = what the chart shows (used by live price, P/E, E diamonds, refresh); `want` = last click, still loading. Nothing applies data of `want` onto the candles of `state` |
 | `applyCandles(res, fit)` / `loadCandles(fit)` | apply bars → `bars` (global) → shading, candles, volume, `setMAs()`, E markers, `applyLive()`; `loadCandles` = the 60 s refresh of what is shown (skipped while a switch is pending) |
-| `applyLive()` | push the latest quote into the chart: update the last bar or start a new one (1m/1h use `q.last` incl. ext; 1W/1M use `q.reg`). A session change on 1h starts a bar on the half hour. Then `updateLastMA()`. |
+| `applyLive()` | push the latest quote into the chart: update the last bar or start a new one (1m/1h use `q.last` incl. ext; 1W/1M use `q.reg`, start a **new week / month candle** when the period is over, and show the pre/post price as a dotted line). Then `updateLastMA()`. |
 | `setMAs()` / `maAt()` / `updateLastMA()` | SMA = rolling sum; EMA = SMA seed + `k = 2/(p+1)`; the last point is recomputed on every live tick |
 | `shading` (series primitive) | paints one solid band per run of pre/post bars (orange = pre, blue = post) |
-| `renderWatchlist()` | Last (+ `pre`/`post` tag), Chg%, Ext; `RT` badge for Tradegate symbols |
+| `applyPositions` / `setTradeMarks` / `avgLine` / `renderPos` | FEATURE-008: white ▲ = bought in that candle, grey ▼ = sold (a number = several), dashed white line = average cost, panel under the watchlist (profit, 2-year range, worth, today, realized, P/E, next earnings, totals per currency). On a symbol with a position the agent's pins and average line are not shown (kept in the database). "Trades N" button toggles |
+| `renderFresh` / `isOld` | top right: Live · time, Delayed N min, Closed, or ⚠ Old price; old rows go grey |
+| `fade` / `unfade` | risk zones are painted fainter on 1m/1h; the real value is what gets saved |
+| `chartCache` / `prefetch` | charts seen or preloaded open at once, then refresh; the rest of the list is preloaded one by one |
+| `renderWatchlist()` | Last (+ `pre`/`post`/`15m`/`old` tag), Chg%, Ext; `RT` badge for Tradegate symbols, white dot = owned. Colors follow the candles (`cfg.wlColors`, UI-001). ↑/↓ = symbol, 1–4 = timeframe |
 | `openPanel(target)` | settings popover for `"candles"` or an MA id; every change → apply + `saveSettings()` (debounced 300 ms POST) |
 | `chart.subscribeClick` | armed drawing tool or `hoveredObjectId` starting with `lwcd:` → it's a drawing click, close the panel; else `param.hoveredSeries` → candles or MA → `openPanel`; empty space → close |
 | `drawings` (`DrawingManager`) | the drawing engine on the candle series (`bars` getter, magnet off). Mouse/keys built in: click to place an armed tool, drag anchors, Delete removes, Escape cancels. **No toolbar yet**; arm a tool from the console: `iv.drawings.setTool("trend-line")` |
@@ -334,18 +347,20 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 - Start by hand (agents, tests): `python3 server.py` (port via `PORT=…`). Logs to stdout.
 - History: `python3 manage.py history <name> [symbol] [n]` (who / when / what, oldest first).
 - Accounts: `python3 manage.py user list | passwd <name> | del <name>`; agent key: `python3 manage.py key add <name> <label>`.
-- Backup: copy `data/iv.db` **+ `-wal` + `-shm`** together while the server is stopped, or `sqlite3 data/iv.db ".backup x.db"` / Python `con.backup()` (one consistent file). Before schema changes a copy goes to `data/iv.db.bak-<date>-before-<item>`.
+- Backup: automatic, once per day to `data/backups/iv-<date>.db` (last 14 kept). By hand: `sqlite3 data/iv.db ".backup x.db"`. Before schema changes a copy goes to `data/iv.db.bak-<date>-before-<item>`.
+- Tests: `python3 -m unittest discover tests` (offline). Positions: `python3 manage.py positions <name>`; one-time imports: `trades-from-pins <name> [--write]`, `recolor <name>`.
+- Sick server (runs but can't read its files): the menu bar icon says so and restarts it after 3 failed checks, at most once per hour.
 - Restart: `kill $(lsof -ti :8790)` then start again (`pkill -f` misses Homebrew Python, see LEARNINGS).
 - Reset a user's look: `sqlite3 data/iv.db "DELETE FROM settings WHERE user_id=…"`.
 - Smoke test data layer: `python3 pool.py`.
 - Repo: https://github.com/LouisZCode/investing-view (public; personal files are gitignored).
 
-## 11. Agents & MCP (v2 built 2026-12-08, local)
+## 11. Agents & MCP (v3, 2026-12-22, local)
 
-> **Built (v2, local):** `POST /mcp` in `server.py` + `mcp_tools.py` (16 tools) + `recipes.py`. Registered in Luis's pi
+> **Built (v3, local):** `POST /mcp` in `server.py` + `mcp_tools.py` (22 tools) + `recipes.py`. Registered in Luis's pi
 > (`~/.pi/agent/mcp.json`, entry `investingview`, URL + key from the macOS Keychain). v2 = the first real use's wish list
 > (watchlist editing, daily prices, many pins per call, delete by id, structured answers, short instructions).
-> Still open (MCP-001): quotes/P/E/earnings tools, free-form drawing, a stdio bridge for stdio-only apps, friends (SHARE-001).
+> v3 = overview, trades and positions, prices as compact `columns` + `rows`. Still open (MCP-001): free-form drawing, a stdio bridge for stdio-only apps, friends (SHARE-001).
 
 ### 11.0 How an agent connects (v1)
 1. Key per agent: `python3 manage.py key add <name> <label>` (shown once; the label = the agent's name on drawings + history).
@@ -355,7 +370,7 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 "investingview": {"url": "http://localhost:8790/mcp",
   "headers": {"Authorization": "!echo Bearer $(security find-generic-password -s investingview-mcp -a pi -w)"}}
 ```
-4. Check: `pi mcp list` → `investingview: connected, 16 tools`. Then ask the agent e.g. "draw the 2-year risk zones and discount lines on NVDA". The server must run (`python3 server.py`); the log shows each call: `[mcp] luis pi draw_risk_zones ok`.
+4. Check: `pi mcp list` → `investingview: connected, 22 tools`. Then ask the agent e.g. "draw the 2-year risk zones and discount lines on NVDA". The server must run (`python3 server.py`); the log shows each call: `[mcp] luis pi draw_risk_zones ok`.
 
 **Protocol (hand-written, stdlib):** `initialize` echoes the client's `protocolVersion` if known (2024-11-05 … 2025-11-25, else the newest), capabilities `{tools}`, `instructions` = a ~120-word summary (`INSTRUCTIONS`; the full guide only via `get_drawing_guide`); notifications → 202; `ping`; `tools/list`; `tools/call` → `{content: [{type: "text"}], structuredContent, isError}`: **`structuredContent`** = the data as an object (codemode scripts use it directly), the text = the same as compact JSON (recipe results: the summary sentence first, then the ids). Batch tools (`add_symbols`, `remove_symbols`, `get_daily_closes`) do what they can and list per-item `failed` entries; `draw_trade_pins` / `delete_drawings` are all-or-nothing. Unknown method → -32601. Errors inside tools are `isError: true` with one sentence the LLM can act on.
 
@@ -366,11 +381,11 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 | Add / move / remove symbols (`/api/watchlist/*`) | WL-001/002/003 | ✅ built (MCP tools for them: later) |
 | Agent drawing layer + live refresh + hover text + text editor | DRAW-002 | ✅ built (§4, §5 Drawings, §7) |
 | Drawing recipes as code (`recipes.py`, `manage.py draw`) | MCP-001 A | ✅ built |
-| MCP endpoint `/mcp` + 9 tools, registered in pi | MCP-001 B | ✅ built (local) |
-| More tools (watchlist edit, quotes/P/E/earnings, free drawing), stdio bridge | MCP-001 | open |
+| MCP endpoint `/mcp` + 22 tools, registered in pi | MCP-001 B | ✅ built (local) |
+| Free-form drawing, stdio bridge | MCP-001 | open |
 | Create / revoke agent keys in the app | MCP-002 | planned (CLI `manage.py key add` ✅ exists) |
 | Reaching the server from friends' machines | SHARE-001 | open (Tailscale / own copy / tunnel) |
-| Server always running (agents need it) | OPS-001 | open (LaunchAgent) |
+| Server running (agents need it) | OPS-001 | ✅ menu bar app |
 
 ### 11.2 Big picture
 ```mermaid
@@ -416,9 +431,13 @@ One tool layer (`mcp_tools.py`), called in-process by the `/mcp` route: same fun
 - Each change is already written to `events` with `actor = agent:<key label>` ✅; the MCP will pass `via = mcp`. Each call also goes to the server log: `[mcp] luis finance-agent add_to_watchlist SAP.DE ok`.
 
 ### 11.5 Tool → backend mapping
-**Built (`mcp_tools.py`, v2):**
+**Built (`mcp_tools.py`, v3):**
 | Tool | Backend | Notes |
 |---|---|---|
+| **`get_symbol_overview(symbols[])`** | `portfolio.overviews` | price + freshness, 2-year range, P/E, earnings, position with profit; start here |
+| **`get_positions`** / **`list_trades(symbol)`** | `portfolio.positions` / `db.trades` | |
+| **`record_trades(symbol, trades[])`** | `portfolio` checks + `db.add_trades` | price must fit that day; a repeated call adds nothing twice; one bad trade = nothing saved |
+| **`remove_trades(ids[])`** / **`set_position(…)`** | `db.*` | hidden, never deleted / the broker's own shares + average win over the computed ones |
 | `get_drawing_guide` | `docs/drawing-recipes.md` | full rules; `initialize` sends only the short `INSTRUCTIONS` |
 | `list_watchlist` | `db.watchlist` + `pool.fetch_all_quotes` (10 s cache) | symbol, name, yahoo, last, chg_pct, session, ext_pct (TradingView semantics) |
 | `search_symbols(query)` | `pool.search` | marks `on_watchlist` |
@@ -437,7 +456,7 @@ One tool layer (`mcp_tools.py`), called in-process by the `/mcp` route: same fun
 | Tool | Backend (✅ exists / new) | Notes |
 |---|---|---|
 | `get_history` | `db.history` ✅ | what changed, when, by whom |
-| `get_quote` / `get_pe` / `get_earnings` | `pool.fetch_quote` / `fetch_eps` / `fetch_earnings` ✅ | P/E = last ÷ TTM EPS |
+| *(quotes, P/E, earnings)* | in `get_symbol_overview` ✅ | since v3 |
 | `draw_level` / `draw_zone` / `draw_trend_line` / `draw` (free-form) | `db.patch_agent_drawings` ✅ | only if the recipes are not enough |
 
 ### 11.6 Agent layer + live refresh (DRAW-002) ✅
@@ -475,4 +494,4 @@ Tool errors return MCP `isError: true` with one plain sentence the LLM can act o
 | 2026-12-11 | Fast lane: chart symbol every 1 s (UI-006) | `dce01e8` | `/api/quote` + `pool.fetch_fast_quote` (1 s shared cache, out-of-order guard, 429 → 5 min pause); browser `pollFast` (visible tab only) patches the chart, its watchlist row (`updateRow`, in place) and the title; `newer()` keeps both polls from overwriting a newer price. Yahoo load ~1.3 → ~2.3 req/s |
 | 2026-12-11 | Layout follows the window (UI-007) | `c0f19df` | CSS only: watchlist `clamp(260px, 25vw, 340px)`; top bar `nowrap` buttons, status text shrinks first (ellipsis), then the bar wraps to a 2nd row; narrow watchlist tightens cells (container query); under 700 px the watchlist moves below the chart (34%); `100dvh`, no page scroll. Tested 1440 / 1280 / 960 / 720 / 600 / 420 px wide + 450 px high: no overflow, no wrapped button, all 4 watchlist columns fit |
 | 2026-12-11 | Menu bar app (OPS-001) | `6108c5b` | `/Applications/Investing View.app` (Swift, `NSStatusItem`, no Dock icon): launch = server + chart, Quit = server off; one-time Desktop prompt instead of Full Disk Access. Tested: start via app (server = child of the app), Quit frees the port, relaunch, server killed → app restarts it on Open, hand-started server kept on Quit, pi MCP connected. Replaces `ops/autostart.sh` (LaunchAgent, blocked by TCC) |
-
+| 2026-12-22 | Audit: reliability, positions, clearer chart, MCP v3, speed (AUDIT-001) | `HASH` | `trades` + `positions` tables, `portfolio.py`, `/api/health` `/api/positions` `/api/range`; in-memory candle cache with last-good fallback; earnings in the background; freshness shown; daily backups; trade marks + average line computed from trades; colors with one meaning; tests |
