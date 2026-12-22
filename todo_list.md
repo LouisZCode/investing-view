@@ -15,6 +15,12 @@ Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add
 **Proposal-1:** Centered popup (like TradingView's symbol search): wide input, results table with symbol · full name · type · exchange, filter chips (All / Stocks / ETFs / Crypto / FX / Indices), keyboard as today. Also opens by just starting to type on the chart.
 **Proposal-2:** Keep it in the panel but let it widen over the chart while open.
 
+## WL-006: Follow tools per stock on a list (opened 2026-12-22, Agent, later)
+
+**Situation:** WL-004 gave each list its own symbols, columns and chart elements. The third option offered to Luis was left out: he said Proposal-2 is enough.
+
+**Proposal-1:** Per stock and list: a note, a target price and a "% since I added it" column. `list_items.added_at` exists already; the price on that day comes from the daily candles.
+
 ## DRAW-003: Discount-% lines Luis places himself (opened 2026-12-08, Luis)
 
 **Situation:** Luis wants lines that show a discount percentage depending on where he puts them: drag the line, the % on it updates live. The app computes it (not an agent). Open question: discount measured from what? Current price, his average buy price, or the all-time high (or the last high).
@@ -418,4 +424,4 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 
 **Update 2026-12-22 (Luis):** today's list is his portfolio, so call it Portfolio; clicking the name should offer new lists with other stocks, each flexible in which elements it shows. Options: P1 lists, P2 lists + own look, P3 + notes, target price and "% since added". He chose **P2**.
 
-**Solution (2026-12-22):** (`24444e9`) `lists` + `list_items`; name menu + "Edit" panel (columns, chart elements, order, remove with Undo); agents can do the same through MCP. VIX, WTI and SPY stay in Portfolio. Not built: P3 (note, target price, % since added).
+**Solution (2026-12-22):** (`24444e9`) `lists` + `list_items`; name menu + "Edit" panel (columns, chart elements, order, remove with Undo); agents can do the same through MCP. VIX, WTI and SPY stay in Portfolio. How it works: `ARCHITECTURE.md` §7.1. Not built: P3 (note, target price, % since added), open for later as WL-006.

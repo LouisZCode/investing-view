@@ -1,7 +1,7 @@
 # AGENTS.md — Investing View
 
 Rules for any agent working in this repo. Read these first, in this order:
-1. `ARCHITECTURE.md`: how the system is built and connected
+1. `ARCHITECTURE.md`: how the system is built and connected (start with "How it works in 2 minutes"; lists = §7.1, agents = §11)
 2. `todo_list.md`: open situations (dated) + Solved log = project progress
 3. `LEARNINGS.md`: traps and quirks already discovered (read before touching data sources)
 4. For drawing work: `docs/vendor/lightweight-charts-drawing/SKILL.md` (the plugin's own guide, matches the vendored version) + `docs/drawing-recipes.md` (the agreed recipes; agents draw only these unless Luis asks otherwise)
@@ -12,7 +12,7 @@ Done so far: watchlist, candles, extended hours, MAs, style panel, drawing engin
 Direction (2026-12-08): a **personal multi-user app**: Luis + maybe a few friends, each with their own watchlist, drawings and agents. Agents connect through an **MCP server per user** (API key) to read that user's watchlist and draw on their symbols.
 Done 2026-12-08: watchlist editing (WL-001 add via "+", WL-002 remove with Undo, WL-003 drag), HIST-001 status + history (who/when/what, perpetual drawings), DRAW-002 agent layer + hover text + text editor, drawing recipes (`docs/drawing-recipes.md`, `recipes.py`, `manage.py draw`), **MCP v2 local** (`/mcp`, 16 tools incl. watchlist editing + batch pins, registered in Luis's pi).
 Done 2026-12-11: purple price line (UI-005), zoom kept on symbol switch (UI-004), port **8790** (OPS-002, jobapply has 8765), chart symbol price every **1 s** (UI-006 fast lane), layout follows the window size (UI-007), **menu bar app** `/Applications/Investing View.app` pinned in Luis's Dock (OPS-001: open = server + chart, Quit = server off).
-Done 2026-12-22 (AUDIT-001): price freshness + health check + backups, **positions and trades** (`portfolio.py`), one meaning per color, MCP v3, chart cache, offline tests. **Lists** (WL-004): Portfolio + any others, each with its own columns and chart elements; MCP 25 tools.
+Done 2026-12-22 (AUDIT-001): price freshness + health check + backups, **positions and trades** (`portfolio.py`), MCP v3, chart cache, offline tests. **Lists** (WL-004): Portfolio + any others, each with its own columns and chart elements; MCP 25 tools. **Luis's color code stays as he chose it** (buy / expensive = red, sell / average = blue, cheap = green; `docs/drawing-recipes.md`): don't change it.
 Next candidates (Luis picks): DRAW-003 discount-% lines Luis drags himself · WL-005 search popup · FEATURE-007 buy zones (waits for his formulas).
 The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs any manual UX himself.
 
