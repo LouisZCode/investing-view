@@ -726,11 +726,11 @@ document.addEventListener("pointerdown", e => { if (!editor.hidden && !editor.co
 window.iv = { chart, candles, drawings };        // dev handle for the browser console
 
 // ---------- trades + position (FEATURE-008): /api/positions = shares, average cost and the trades of the open symbol.
-// White = yours: ▲ under a candle = bought in it, ▼ above = sold (a number = that many trades in one candle), dashed line =
+// Red ▲ under a candle = bought in it, blue ▼ above = sold (a number = that many trades in one candle), dashed line =
 // average cost. Always computed from the recorded trades, so nothing goes stale. Profit is shown without red/green on
 // purpose: those two colors mean "price up / down" here.
 let positions = {}, trades = [], tradesAt = new Map(), tradeRev = 0, range = null;
-const MINE = "#e8eaed", tradeMarks = LWC.createSeriesMarkers(candles, [], { autoScale: false });
+const BUY = "#ef5350", SELL = "#2962ff", AVG = "#2962ff", tradeMarks = LWC.createSeriesMarkers(candles, [], { autoScale: false });
 const fetchPositions = id => fetch(`/api/positions?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => null);
 const fetchRange = id => fetch(`/api/range?id=${encodeURIComponent(id)}`).then(r => r.json()).then(r => r.error ? null : r).catch(() => null);
 const qty = n => n.toLocaleString("en-US", { maximumFractionDigits: n >= 100 ? 1 : 2 });
@@ -754,7 +754,7 @@ function setTradeMarks() {
   const marks = [];
   if (cfg.trades) for (const [time, list] of [...tradesAt].sort((a, b) => a[0] - b[0])) for (const side of ["buy", "sell"]) {
     const n = list.filter(t => t.side === side).length;
-    if (n) marks.push({ time, id: `trade:${side}`, color: side === "buy" ? MINE : "#b4b7c0", size: 1.2, position: side === "buy" ? "belowBar" : "aboveBar",
+    if (n) marks.push({ time, id: `trade:${side}`, color: side === "buy" ? BUY : SELL, size: 1.2, position: side === "buy" ? "belowBar" : "aboveBar",
                         shape: side === "buy" ? "arrowUp" : "arrowDown", text: n > 1 ? String(n) : "" });
   }
   tradeMarks.setMarkers(marks);
@@ -775,10 +775,10 @@ const avgLine = {                                 // dashed line over the full w
     target.useMediaCoordinateSpace(({ context: c, mediaSize }) => {
       const t = `Avg ${fmt(p.avg, sym(state.id)?.decimals ?? 2)}`, x = mediaSize.width / 2;
       c.font = "600 12px -apple-system, sans-serif"; const w = c.measureText(t).width / 2 + 6;
-      c.strokeStyle = MINE; c.lineWidth = 1.5; c.setLineDash([7, 5]); c.beginPath();
+      c.strokeStyle = AVG; c.lineWidth = 1.5; c.setLineDash([7, 5]); c.beginPath();
       c.moveTo(0, y); c.lineTo(x - w, y); c.moveTo(x + w, y); c.lineTo(mediaSize.width, y); c.stroke();
       c.setLineDash([]); c.lineWidth = 3; c.strokeStyle = "#0f0f0f"; c.textAlign = "center"; c.textBaseline = "middle";
-      c.strokeText(t, x, y); c.fillStyle = MINE; c.fillText(t, x, y);
+      c.strokeText(t, x, y); c.fillStyle = AVG; c.fillText(t, x, y);
     });
   },
 };

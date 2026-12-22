@@ -10,7 +10,7 @@
     python3 manage.py draw <name> <recipe> <SYMBOL> ...   agent drawings from docs/drawing-recipes.md (local test of
                                              what the MCP will do; drawn as agent "cli", --as <label> = as that agent):
         zones    <SYMBOL> [years]            2-year risk zones (orange = expensive half, cyan = cheap half)
-        discount <SYMBOL> [10,25,50]         lines below the 2-year high (under 25% orange, else cyan)
+        discount <SYMBOL> [10,25,50]         lines below the 2-year high (under 25% red, else cyan)
         avg      <SYMBOL> <price> ["note"]   average buy price line
         buy|sell <SYMBOL> <YYYY-MM-DD> <price> ["text"]   trade pin; hover = exactly the text, e.g. "5% → 8%"
         list     <SYMBOL>                    all agent drawings on the symbol
@@ -19,7 +19,7 @@
     python3 manage.py positions <name>       shares, average cost and trades per symbol
     python3 manage.py trades-from-pins <name> [--write]   one-time: turn pins like "10 → 12.5 sh" + the broker line of the average
                                              into recorded trades and positions (without --write: only show)
-    python3 manage.py recolor <name>         one-time: old red/green zones and discount lines -> orange/cyan
+    python3 manage.py recolor <name>         one-time: older zones and discount lines -> today's colors
     python3 manage.py import <name>          watchlist.json -> <name>'s watchlist (replaces it, keeps the order);
                                              settings.json / drawings/ only where <name> has none yet (never overwrites)
 
@@ -152,13 +152,15 @@ def trades_from_pins(name, write):
 
 
 def recolor(name):
-    """Zones and discount lines drawn before 2026-12-22: red / green -> orange / cyan (same places, nothing else changes)."""
+    """Zones and discount lines drawn earlier -> today's recipe colors (same places, nothing else changes)."""
     import recipes
-    uid, new = db.user_id(name), {"#ef5350": recipes.EXPENSIVE, "#26a69a": recipes.CHEAP}
+    uid = db.user_id(name)
+    zone, line = {"#ef5350": recipes.EXPENSIVE, "#26a69a": recipes.CHEAP}, {"#ff9800": recipes.NEAR, "#26a69a": recipes.CHEAP}
     for s in db.watchlist(uid) + db.watchlist(uid, "removed"):
         up = []
         for d in db.get_drawings(uid, s["id"], "agent"):
             if ":zone-" in d.get("id", "") or ":discount-" in d.get("id", ""):
+                new = zone if ":zone-" in d["id"] else line
                 st = {k: new.get(v, v) if isinstance(v, str) else v for k, v in d["style"].items()}
                 if st != d["style"]:
                     up.append({**d, "style": st})

@@ -20,12 +20,12 @@ Zones and discount lines (recipes 3 and 4) are drawings as before.
 5. **Colors** (fixed meaning, the person reads them at a glance):
    | Color | Hex | Means |
    |---|---|---|
-   | orange | `#ff9800` | expensive / riskier zone · discount lines under 25% |
+   | orange | `#ff9800` | expensive / riskier zone |
    | cyan | `#4dd0e1` | cheaper / less risky zone · discount lines from 25% |
-   | white | `#e8eaed` | the person's own: buys and the average price |
-   | grey | `#90939c` | a sell |
+   | red | `#ef5350` | a buy · discount lines under 25% |
+   | blue | `#2962ff` | a sell · the average price |
 
-   Red and green are **only** for candles and price changes, blue only for moving averages (2026-12-22: red had five meanings).
+   Luis's own code for buys, sells, average and the first discount line: don't change it (tried white / grey / orange on 2026-12-22, he asked for these back).
 6. **Window and high/low:** "the last 2 years" = daily candles from today minus 2 years to today. High = highest daily *high*, low = lowest daily *low* in that window (not closes). Say which dates they came from in the `tip`.
 7. Send only the style keys you need; the chart fills the rest from its defaults.
 8. **Minus sign:** write percentages with a true minus `−` (U+2212), e.g. `−25%`.
@@ -39,9 +39,9 @@ When: every buy or sell. Shows when it happened (its place on the chart) and how
   date and price are already visible from the pin's place). Without text the hover falls back to "BUY · 8 Dec 2025 @ 181.49"
 ```json
 {"id": "buy-2025-12-08", "kind": "pin", "points": [{"time": 1765204200, "price": 181.49}],
- "style": {"color": "#e8eaed"}, "tip": "0% → 5%"}
+ "style": {"color": "#ef5350"}, "tip": "0% → 5%"}
 ```
-Sell = same with `"color": "#90939c"`, e.g. `"tip": "10% → 3%"`.
+Sell = same with `"color": "#2962ff"`, e.g. `"tip": "10% → 3%"`.
 
 ## 2. Average price line
 When: the person holds the stock. Shows the average buy price.
@@ -51,7 +51,7 @@ When: the person holds the stock. Shows the average buy price.
 ```json
 {"id": "avg", "kind": "trend-line",
  "points": [{"time": <window start>, "price": 80.0}, {"time": <today>, "price": 80.0}],
- "style": {"color": "#e8eaed", "width": 2, "text": "Avg 80.00", "textColor": "#e8eaed",
+ "style": {"color": "#2962ff", "width": 2, "text": "Avg 80.00", "textColor": "#2962ff",
            "extendLeft": true, "extendRight": true, "horzLabelsAlign": "center", "vertLabelsAlign": "bottom",
            "showPriceLabels": false},
  "tip": "Average buy price 80.00"}
@@ -77,7 +77,7 @@ When: to show where the price sits in its 2-year range. Orange half = expensive 
 ## 4. Discount lines
 When: to show how far below the high a price is. Reference = the 2-year high (state it in the `tip`; on PLTR it was also the all-time high).
 - ids `discount-10`, `discount-25`, `discount-50`
-- price = high × (1 − p): −10% **orange**, −25% and −50% **cyan** (other levels: under 25% orange, 25% and more cyan). Re-drawing with other levels removes this agent's old discount lines
+- price = high × (1 − p): −10% **red**, −25% and −50% **cyan** (other levels: under 25% red, 25% and more cyan). Re-drawing with other levels removes this agent's old discount lines
 - `horizontal-line`, label = only the percentage, **on the right** end of the line; **no price box on the axis** (the person wants the %, not the price, highlighted); the exact price goes in `tip`
 ```json
 {"id": "discount-25", "kind": "horizontal-line", "points": [{"time": <today>, "price": 159.70}],

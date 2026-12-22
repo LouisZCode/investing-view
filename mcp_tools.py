@@ -323,10 +323,10 @@ TOOLS = [
     ("draw_risk_zones", "Recipe: orange (expensive) and cyan (cheaper) halves of the last N years' high–low range. "
      "Returns the high, low and middle with dates.",
      {"symbol": SYM, "years": {"type": "number", "description": "window in years (default 2)"}}, ["symbol"], t_zones),
-    ("draw_discount_lines", "Recipe: lines at −10% (orange), −25% and −50% (cyan) below the 2-year high; label = the %, exact price on hover.",
+    ("draw_discount_lines", "Recipe: lines at −10% (red), −25% and −50% (cyan) below the 2-year high; label = the %, exact price on hover.",
      {"symbol": SYM, "levels": {"type": "array", "items": {"type": "integer"}, "description": "percentages, default [10, 25, 50]"}},
      ["symbol"], t_discount),
-    ("draw_average_line", "Recipe: white line at an average buy price. Not needed when trades or a position are recorded.",
+    ("draw_average_line", "Recipe: blue line at an average buy price. Not needed when trades or a position are recorded.",
      {"symbol": SYM, "price": {"type": "number"}, "note": {"type": "string", "description": "optional extra hover text"}},
      ["symbol", "price"], t_avg),
     ("draw_trade_pin", "Recipe: one buy or sell pin on a trading day (prefer record_trades); hover = exactly `text` (e.g. \"5% → 8%\"). "

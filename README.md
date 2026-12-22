@@ -18,7 +18,7 @@ Moving averages: **SMA 50 / SMA 200** (on by default) and **EMA 20 / EMA 50** (o
 
 **Customize the look:** click a candle or a moving-average line (or its name in the legend) to open a small panel: candles = up/down color, lines = color + thickness. Every change applies instantly and auto-saves to your account, so it survives restarts and browser changes.
 
-**Your position:** under the watchlist: profit, shares × average cost, worth now, place in the 2-year range, P/E, next earnings and the total of all positions. On the chart: white ▲ = you bought in that candle, grey ▼ = you sold (hover for shares and price), dashed white line = your average. Trades come from your agents (`record_trades`) and are computed first in, first out. "Trades N" in the top bar hides them.
+**Your position:** under the watchlist: profit, shares × average cost, worth now, place in the 2-year range, P/E, next earnings and the total of all positions. On the chart: red ▲ = you bought in that candle, blue ▼ = you sold (hover for shares and price), dashed blue line = your average. Trades come from your agents (`record_trades`) and are computed first in, first out. "Trades N" in the top bar hides them.
 
 **Is this price fresh?** Top right: *Live*, *Delayed 15 min*, *Closed* or *⚠ Old price*. Rows without an update for 45 s go grey.
 
