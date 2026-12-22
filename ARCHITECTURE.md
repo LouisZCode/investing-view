@@ -1,7 +1,7 @@
 # ARCHITECTURE — Investing View
 
 > Read this first in any new session. Status/backlog: `todo_list.md`. Discoveries & decisions: `LEARNINGS.md`.
-> Last updated: 2026-12-22 (lists, trades and positions, MCP v3).
+> Last updated: 2026-12-22 (lists, trades and positions, MCP v3, quarterly results).
 
 ## 1. What it is
 
@@ -90,7 +90,7 @@ flowchart LR
 
 | File | Tracked in git | Role |
 |---|---|---|
-| `server.py` | ✅ | HTTP server: static files + `/api/*` routes, login (cookie) / API-key auth, `POST /mcp` (agents), hourly scheduler thread. |
+| `server.py` | ✅ | HTTP server: static files + `/api/*` routes, login (cookie) / API-key auth, `POST /mcp` (agents), scheduler thread (every 5 min). |
 | `mcp_tools.py` | ✅ | MCP server logic (JSON-RPC 2.0 by hand, stdlib): `initialize`, `tools/list`, `tools/call`, `ping`; 25 tools (§11.5), strict argument checks. Called in-process by `server.py`. |
 | `portfolio.py` | ✅ | Positions and profit (FEATURE-008): FIFO over the recorded trades, broker snapshot + later trades, trade validation, 2-year range, `overview` (everything an agent needs about a symbol). |
 | `tests/test_core.py` | ✅ | Offline tests (throwaway database, no network): `python3 -m unittest discover tests`. |
