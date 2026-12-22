@@ -418,4 +418,4 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 
 **Update 2026-12-22 (Luis):** today's list is his portfolio, so call it Portfolio; clicking the name should offer new lists with other stocks, each flexible in which elements it shows. Options: P1 lists, P2 lists + own look, P3 + notes, target price and "% since added". He chose **P2**.
 
-**Solution (2026-12-22):** (`HASH`) `lists` + `list_items`; name menu + "Edit" panel (columns, chart elements, order, remove with Undo); agents can do the same through MCP. VIX, WTI and SPY stay in Portfolio. Not built: P3 (note, target price, % since added).
+**Solution (2026-12-22):** (`24444e9`) `lists` + `list_items`; name menu + "Edit" panel (columns, chart elements, order, remove with Undo); agents can do the same through MCP. VIX, WTI and SPY stay in Portfolio. Not built: P3 (note, target price, % since added).
