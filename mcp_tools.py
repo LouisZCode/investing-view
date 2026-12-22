@@ -18,13 +18,15 @@ import pool
 import portfolio
 import recipes
 
-NAME, VERSION = "investingview", "3.0.0"
+NAME, VERSION = "investingview", "3.1.0"
 GUIDE = os.path.join(pool.ROOT, "docs", "drawing-recipes.md")
 VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")   # we use only the stable base methods
 WHO = lambda u: {"actor": f"agent:{u['label']}", "via": "mcp"}
 
 INSTRUCTIONS = """Investing View = the person's own chart app; every tool acts on THEIR account, as you (your key's name).
-1. Watchlist: list_watchlist, search_symbols, add_symbols, remove_symbols (hidden, restorable by adding again), set_watchlist_order.
+1. Lists: the main one (Portfolio) = what the person owns + market indicators; other lists = stocks they only watch. list_watchlist
+   shows all list names; add_symbols, remove_symbols, set_watchlist_order take `list` (default: the main list). Put ideas in another
+   list, not in the main one. create_list, update_list (columns, chart elements), remove_list.
 2. Start with get_symbol_overview (price, 2-year range, P/E, earnings, position). Raw prices: get_candles, get_daily_closes.
 3. Trades: record EVERY buy/sell with record_trades (safe to repeat) and, when you have the broker's numbers, set_position.
    The chart then shows trade marks, average line and profit by itself: no pins or average line needed.
@@ -93,54 +95,106 @@ def _each(items, fn):
     return ok, failed
 
 
+def _lid(u, a):
+    """Argument `list` (a name, any case) -> list id; none = the main list."""
+    name = str(a.get("list") or "").strip()
+    if not name:
+        return None
+    all_ = db.lists(u["id"])
+    for x in all_:
+        if x["name"].lower() == name.lower():
+            return x["id"]
+    raise ValueError(f"no list called {name!r}; lists: {', '.join(x['name'] for x in all_)}")
+
+
+def _listed(u, lid):
+    return [s["id"] for s in db.watchlist(u["id"], lid=lid)]
+
+
 # ---------------------------------------------------------------- tool handlers: (user, args) -> dict
 def t_guide(u, a):
     return {"guide": _guide()}
 
 
 def t_watchlist(u, a):
-    q = {x["id"]: x for x in pool.fetch_all_quotes()}
+    lid = _lid(u, a)
+    syms = db.watchlist(u["id"], lid=lid)
+    q = {x["id"]: x for x in pool.fetch_all_quotes({s["id"] for s in syms})}
     r = lambda v, n=2: None if v is None else round(v, n)
     out = [{"symbol": s["id"], "name": s.get("name"), "yahoo": s.get("yahoo"), "last": q.get(s["id"], {}).get("last"),
             "chg_pct": r(q.get(s["id"], {}).get("chg")), "session": q.get(s["id"], {}).get("session"),
-            "ext_pct": r(q.get(s["id"], {}).get("ext_chg"))} for s in db.watchlist(u["id"])]
-    return {"watchlist": out, "note": "chg_pct = regular-session day change; ext_pct = pre/post-market move only"}
+            "ext_pct": r(q.get(s["id"], {}).get("ext_chg"))} for s in syms]
+    lists = [{"name": x["name"], "main": x["main"], "symbols": len(x["symbols"]), "columns": x["config"]["cols"],
+              "chart": x["config"]["show"], **({"shown_below": True} if x["id"] == lid or (lid is None and x["main"]) else {})} for x in db.lists(u["id"])]
+    return {"lists": lists, "watchlist": out, "note": "chg_pct = regular-session day change; ext_pct = pre/post-market move only"}
 
 
 def t_search(u, a):
     q = str(a.get("query", "")).strip()[:60]
     if not q:
         raise ValueError("'query' is required, e.g. \"nvidia\" or \"SAP.DE\"")
-    mine = {s["yahoo"]: s["id"] for s in db.watchlist(u["id"])}
-    return {"results": [dict(r, on_watchlist=r["yahoo"] in mine, symbol=mine.get(r["yahoo"])) for r in pool.search(q)]}
+    mine = {}                                                   # ticker -> (symbol id, names of the lists it is on)
+    for x in db.lists(u["id"]):
+        for s in x["symbols"]:
+            mine.setdefault(s["yahoo"], (s["id"], []))[1].append(x["name"])
+    return {"results": [dict(r, symbol=mine.get(r["yahoo"], (None,))[0], lists=mine.get(r["yahoo"], (None, []))[1]) for r in pool.search(q)]}
 
 
 def t_add(u, a):
+    lid = _lid(u, a)
+
     def one(s):
         d = _resolve(s)
-        before = {x["id"] for x in db.watchlist(u["id"])}
-        db.add_to_watchlist(u["id"], d, WHO(u))
+        before = _listed(u, lid)
+        db.add_to_watchlist(u["id"], d, WHO(u), lid)
         return {"symbol": d["id"], "yahoo": d.get("yahoo"), "name": d.get("name"), "status": "already" if d["id"] in before else "added"}
     ok, failed = _each(_list(a, "symbols"), one)
-    if ok:
-        pool._quote_cache["t"] = 0                               # next quotes include the new symbols
     return {"added": [x for x in ok if x["status"] == "added"], "already_listed": [x["symbol"] for x in ok if x["status"] == "already"],
-            "failed": failed, "watchlist": [s["id"] for s in db.watchlist(u["id"])]}
+            "failed": failed, "watchlist": _listed(u, lid)}
 
 
 def t_remove(u, a):
+    lid = _lid(u, a)
+
     def one(s):
         d = _known(str(s))
-        db.remove_from_watchlist(u["id"], d["id"], WHO(u))
+        db.remove_from_watchlist(u["id"], d["id"], WHO(u), lid)
         return d["id"]
     ok, failed = _each(_list(a, "symbols"), one)
-    return {"removed": ok, "failed": failed, "watchlist": [s["id"] for s in db.watchlist(u["id"])],
+    return {"removed": ok, "failed": failed, "watchlist": _listed(u, lid),
             "note": "removed = hidden; drawings are kept and come back when the symbol is added again"}
 
 
 def t_order(u, a):
-    order = db.reorder_watchlist(u["id"], [str(x) for x in _list(a, "symbols")], WHO(u))
+    order = db.reorder_watchlist(u["id"], [str(x) for x in _list(a, "symbols")], WHO(u), _lid(u, a))
     return {"watchlist": order}
+
+
+def _look(a):
+    """Arguments columns / chart -> list config (only what was given)."""
+    return {k: a[arg] for k, arg in (("cols", "columns"), ("show", "chart")) if a.get(arg) is not None}
+
+
+def _overview(u, lid):
+    x = next(x for x in db.lists(u["id"]) if x["id"] == lid)
+    return {"list": x["name"], "columns": x["config"]["cols"], "chart": x["config"]["show"], "symbols": [s["id"] for s in x["symbols"]]}
+
+
+def t_newlist(u, a):
+    lid = db.add_list(u["id"], a["name"], _look(a), WHO(u))
+    failed = t_add(u, {"symbols": a["symbols"], "list": " ".join(str(a["name"]).split())})["failed"] if a.get("symbols") else []
+    return {**_overview(u, lid), "failed": failed}
+
+
+def t_editlist(u, a):
+    lid = _lid(u, a)
+    db.update_list(u["id"], lid, a.get("name"), _look(a) or None, a.get("place"), WHO(u))
+    return _overview(u, lid)
+
+
+def t_droplist(u, a):
+    db.remove_list(u["id"], _lid(u, a), WHO(u))
+    return {"removed": a["list"], "note": "hidden, not deleted", "lists": [x["name"] for x in db.lists(u["id"])]}
 
 
 def t_candles(u, a):
@@ -289,6 +343,11 @@ TRADE = {"type": "object", "required": ["side", "date", "qty", "price"], "additi
     "qty": {"type": "number", "description": "shares, fractions allowed"},
     "price": {"type": "number", "description": "per share, in the chart's currency, split-adjusted"},
     "fees": {"type": "number"}, "note": {"type": "string", "description": "optional, e.g. why"}}}
+LIST = {"type": "string", "description": "list name; default = the main list (Portfolio)"}
+COLUMNS = {"type": "array", "items": {"type": "string", "enum": list(db.COLS)},
+           "description": f"up to {db.MAX_COLS}: chg = day %, ext = pre/post %, profit = % vs average cost, high = % from the 2-year high, pe, earn = days to earnings"}
+CHART = {"type": "object", "additionalProperties": False, "properties": {k: {"type": "boolean"} for k in db.SHOW},
+         "description": "what the chart shows while this list is open; only the keys to change"}
 TOOLS = [
     ("get_symbol_overview", "START HERE. Price (with delay/market state), 2-year range, P/E, last + next earnings and the person's position "
      "with profit, for up to 15 symbols in one call.", {"symbols": SYMS}, ["symbols"], t_overview),
@@ -305,16 +364,22 @@ TOOLS = [
       "source": {"type": "string", "description": "e.g. \"IBKR\""}}, ["symbol", "shares"], t_setpos),
     ("get_drawing_guide", "The full drawing rules (colors, ids, label layout). Only needed for details beyond the instructions.",
      {}, [], t_guide),
-    ("list_watchlist", "The person's watchlist in order, with last price, day change % and pre/post-market move %.",
-     {}, [], t_watchlist),
-    ("search_symbols", "Find Yahoo tickers by name or ticker (e.g. \"nvidia\", \"SAP\"); marks the ones already on the watchlist.",
+    ("list_watchlist", "All lists of the person (names, look) and the symbols of one list in order, with last price, day change % and "
+     "pre/post-market move %.", {"list": LIST}, [], t_watchlist),
+    ("create_list", "New list, optionally with symbols, columns and chart elements.",
+     {"name": {"type": "string"}, "symbols": SYMS, "columns": COLUMNS, "chart": CHART}, ["name"], t_newlist),
+    ("update_list", "Rename a list, move it or change its look; only what you pass changes.",
+     {"list": LIST, "name": {"type": "string", "description": "new name"}, "columns": COLUMNS, "chart": CHART,
+      "place": {"type": "integer", "description": "1 = first"}}, ["list"], t_editlist),
+    ("remove_list", "Hide a list (its symbols' drawings and trades stay). The main list can't be removed.", {"list": LIST}, ["list"], t_droplist),
+    ("search_symbols", "Find Yahoo tickers by name or ticker (e.g. \"nvidia\", \"SAP\"); `lists` = where it already is.",
      {"query": {"type": "string"}}, ["query"], t_search),
-    ("add_symbols", "Add symbols to the end of the watchlist (catalog ids or Yahoo tickers). Re-adding a removed one brings back its drawings.",
-     {"symbols": SYMS}, ["symbols"], t_add),
-    ("remove_symbols", "Remove symbols from the watchlist (hidden, never deleted; drawings kept).",
-     {"symbols": SYMS}, ["symbols"], t_remove),
-    ("set_watchlist_order", "Set the watchlist order in one call: the listed symbols first in this order, any unlisted ones keep their order after them.",
-     {"symbols": {"type": "array", "items": {"type": "string"}, "description": "symbol ids in the wanted order"}}, ["symbols"], t_order),
+    ("add_symbols", "Add symbols to the end of a list (catalog ids or Yahoo tickers). Re-adding a removed one brings back its drawings.",
+     {"symbols": SYMS, "list": LIST}, ["symbols"], t_add),
+    ("remove_symbols", "Remove symbols from a list (hidden, never deleted; drawings kept).",
+     {"symbols": SYMS, "list": LIST}, ["symbols"], t_remove),
+    ("set_watchlist_order", "Set the order of a list in one call: the listed symbols first in this order, any unlisted ones keep their order after them.",
+     {"symbols": {"type": "array", "items": {"type": "string"}, "description": "symbol ids in the wanted order"}, "list": LIST}, ["symbols"], t_order),
     ("get_candles", "Price history for one symbol as columns + rows, newest last. 1D = daily candles.",
      {"symbol": SYM, "timeframe": {"type": "string", "enum": ["1m", "1h", "1D", "1W", "1M"], "description": "default 1W"},
       "limit": {"type": "integer", "description": "last N bars (default 200, max 1000)"}}, ["symbol"], t_candles),

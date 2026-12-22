@@ -120,7 +120,7 @@ def trades_from_pins(name, write):
     import portfolio
     uid = db.user_id(name)
     have, broker = {t["symbol"] for t in db.trades(uid)}, db.broker_positions(uid)
-    for s in db.watchlist(uid) + db.watchlist(uid, "removed"):
+    for s in db.user_symbols(uid):
         rows, snap, skipped = [], None, 0
         for d in db.get_drawings(uid, s["id"], "agent"):
             m = re.search(r":(buy|sell)-(\d{4}-\d\d-\d\d)(-\d+)?$", d.get("id", ""))
@@ -156,7 +156,7 @@ def recolor(name):
     import recipes
     uid = db.user_id(name)
     new = {"#ff9800": recipes.EXPENSIVE, "#4dd0e1": recipes.CHEAP}
-    for s in db.watchlist(uid) + db.watchlist(uid, "removed"):
+    for s in db.user_symbols(uid):
         up = []
         for d in db.get_drawings(uid, s["id"], "agent"):
             if ":zone-" in d.get("id", "") or ":discount-" in d.get("id", ""):

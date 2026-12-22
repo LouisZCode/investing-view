@@ -8,13 +8,6 @@
 
 Parts (each its own item below): ACCT-001 accounts (done) · WL-001 search + add · WL-002 remove · WL-003 drag to reorder · WL-004 several watchlists (optional) · DRAW-002 agent drawing layer + live refresh · MCP-001 MCP server · MCP-002 API keys in the app · SHARE-001 friends' access · SEC-001 change the generated password.
 
-## WL-004: Several watchlists per user (opened 2026-12-08, Agent, optional)
-
-**Situation:** Luis spoke of "creating the watchlists". Today each user has exactly one list. Not confirmed that several are wanted.
-
-**Proposal-1:** Keep one list (simplest).
-**Proposal-2:** Named lists (e.g. "Core", "Crypto", "Ideas") with a switcher above the table; `watchlist` gets a `list_id`.
-
 ## WL-005: Bigger search popup when adding symbols (opened 2026-12-08, Luis, later)
 
 **Situation:** The "+" search opens inline in the narrow watchlist panel. It works ("right now it's completely fine"), but a popup would show the results better (more room for names, exchange, type).
@@ -415,3 +408,14 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 ## AUDIT-001: Deep audit: information, position, visuals, MCP, speed (opened + solved 2026-12-22, Luis)
 **Situation:** Luis asked for an audit of everything, with focus on nice visuals and fast information when he buys or sells. Found: Nasdaq hangs for non-browser clients (30 s per US stock, and saved earnings were overwritten with blanks), old prices shown without a warning, new week drawn into last week's candle, summer hours 1 h off, one NaN price hid all drawings of a symbol, red with five meanings, no position data, 16 h outage on 2026-12-16 with nothing visible.
 **Solution:** (`148eba1`) Luis chose all five proposals: P1 reliability, P2 position panel, P3 clearer chart, P4 MCP v3, P5 speed. Tested with `tests/test_core.py` and in the browser on a copy of the database. Later options: Yahoo WebSocket for the whole watchlist, library updates (charts 5.4.0, drawing 0.12.2 with a breaking rename).
+
+## WL-004: Several watchlists per user (opened 2026-12-08, Agent, optional)
+
+**Situation:** Luis spoke of "creating the watchlists". Today each user has exactly one list. Not confirmed that several are wanted.
+
+**Proposal-1:** Keep one list (simplest).
+**Proposal-2:** Named lists (e.g. "Core", "Crypto", "Ideas") with a switcher above the table; `watchlist` gets a `list_id`.
+
+**Update 2026-12-22 (Luis):** today's list is his portfolio, so call it Portfolio; clicking the name should offer new lists with other stocks, each flexible in which elements it shows. Options: P1 lists, P2 lists + own look, P3 + notes, target price and "% since added". He chose **P2**.
+
+**Solution (2026-12-22):** (`HASH`) `lists` + `list_items`; name menu + "Edit" panel (columns, chart elements, order, remove with Undo); agents can do the same through MCP. VIX, WTI and SPY stay in Portfolio. Not built: P3 (note, target price, % since added).

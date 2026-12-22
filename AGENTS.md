@@ -12,7 +12,7 @@ Done so far: watchlist, candles, extended hours, MAs, style panel, drawing engin
 Direction (2026-12-08): a **personal multi-user app**: Luis + maybe a few friends, each with their own watchlist, drawings and agents. Agents connect through an **MCP server per user** (API key) to read that user's watchlist and draw on their symbols.
 Done 2026-12-08: watchlist editing (WL-001 add via "+", WL-002 remove with Undo, WL-003 drag), HIST-001 status + history (who/when/what, perpetual drawings), DRAW-002 agent layer + hover text + text editor, drawing recipes (`docs/drawing-recipes.md`, `recipes.py`, `manage.py draw`), **MCP v2 local** (`/mcp`, 16 tools incl. watchlist editing + batch pins, registered in Luis's pi).
 Done 2026-12-11: purple price line (UI-005), zoom kept on symbol switch (UI-004), port **8790** (OPS-002, jobapply has 8765), chart symbol price every **1 s** (UI-006 fast lane), layout follows the window size (UI-007), **menu bar app** `/Applications/Investing View.app` pinned in Luis's Dock (OPS-001: open = server + chart, Quit = server off).
-Done 2026-12-22 (AUDIT-001): price freshness + health check + backups, **positions and trades** (`portfolio.py`), one meaning per color, MCP v3 (22 tools), chart cache, offline tests.
+Done 2026-12-22 (AUDIT-001): price freshness + health check + backups, **positions and trades** (`portfolio.py`), one meaning per color, MCP v3, chart cache, offline tests. **Lists** (WL-004): Portfolio + any others, each with its own columns and chart elements; MCP 25 tools.
 Next candidates (Luis picks): DRAW-003 discount-% lines Luis drags himself · WL-005 search popup · FEATURE-007 buy zones (waits for his formulas).
 The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs any manual UX himself.
 
@@ -64,6 +64,7 @@ The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs a
 | 2026-12-22 | One meaning per color: red/green = price only, orange = expensive, cyan = cheap, white = own trades/average, blue = MAs; watchlist follows the candle colors (switchable) | Red had five meanings; average line and SMA 200 were the same blue |
 | 2026-12-22 | Back to Luis's color code: buy = red, sell = blue, average = blue, discount lines under 25% = red; zones stay orange / cyan | Luis: those colors were chosen psychologically; the new white / grey / orange lost that |
 | 2026-12-22 | Zones and the −25% / −50% lines too: expensive = red, cheap = green (all original recipe colors again) | Luis asked for the full original code |
+| 2026-12-22 | Several lists; the main one is "Portfolio" and stays; on/off of chart elements belongs to the list, colors to the user | Luis: watch other stocks separately, each list with the elements he wants |
 
 ## Manager & Context Masters organization (installed 2026-12-04)
 

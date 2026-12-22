@@ -109,6 +109,29 @@
   #add { margin-left:auto; width:24px; height:24px; border:0; border-radius:4px; background:none; color:var(--dim);
          font-size:18px; line-height:1; cursor:pointer; }
   #add:hover, #add.on { color:var(--text); background:#2a2e39; }
+  /* lists (WL-004): name = menu, sliders = columns + chart elements of the open list */
+  #side { position:relative; }
+  #lname, #lset { border:0; background:none; color:var(--text); font:inherit; font-weight:600; cursor:pointer; border-radius:4px; padding:4px 6px; }
+  #lname { margin-left:-6px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #lname i { font-style:normal; color:var(--dim); margin-left:5px; font-size:10px; } #lset { margin-left:auto; color:var(--dim); font-weight:400; }
+  #lname:hover, #lname.on, #lset:hover, #lset.on { background:#2a2e39; color:var(--text); }
+  #side h3 #add { margin-left:2px; flex:none; } #lset { flex:none; }
+  #lmenu { position:absolute; z-index:8; top:38px; left:8px; min-width:190px; max-width:calc(100% - 16px); max-height:60%; overflow-y:auto; padding:4px;
+           background:#1e222d; border:1px solid #363a45; border-radius:6px; box-shadow:0 8px 24px #0009; }
+  #lmenu[hidden], #lform[hidden] { display:none; }
+  #lmenu div { display:flex; gap:8px; padding:7px 9px; border-radius:4px; cursor:pointer; } #lmenu div:hover { background:#2a2e39; }
+  #lmenu div span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } #lmenu div small { margin-left:auto; color:var(--dim); }
+  #lmenu div.on span { font-weight:600; } #lmenu div.new { border-top:1px solid #363a45; border-radius:0 0 4px 4px; margin-top:4px; color:#7aa7ff; }
+  #lform { border-bottom:1px solid var(--line); padding:10px 12px; background:#1b1e27; font-size:12px; }
+  #lform input { width:100%; padding:6px 8px; background:#0f0f0f; color:var(--text); border:1px solid #363a45; border-radius:4px; font:inherit; outline:none; }
+  #lform input:focus { border-color:var(--accent); } #lform label { display:block; color:var(--dim); font-size:11px; margin:9px 0 5px; }
+  #lform .chips { display:flex; flex-wrap:wrap; gap:5px; } #lform button { font:inherit; cursor:pointer; border-radius:4px; }
+  #lform .chips button { background:none; border:1px solid #363a45; color:var(--dim); padding:3px 8px; }
+  #lform .chips button.on { background:#2a3a5a; border-color:#3d5a94; color:#fff; } #lform .chips button:disabled { opacity:.4; cursor:default; }
+  #lform .foot { display:flex; gap:6px; margin-top:12px; } #lform .foot button { background:#2a2e39; border:0; color:var(--text); padding:5px 10px; }
+  #lform .foot { align-items:center; } #lform .foot small { color:var(--dim); margin-right:4px; }
+  #lform .foot .rm { color:#ff8a80; } #lform .foot .ok { margin-left:auto; background:var(--accent); color:#fff; }
+  #wl td.empty { text-align:left; color:var(--dim); white-space:normal; padding:14px 12px; }
   #search { border-bottom:1px solid var(--line); padding:8px; }
   #search[hidden] { display:none; }
   #q { width:100%; box-sizing:border-box; padding:6px 8px; background:#0f0f0f; color:var(--text); border:1px solid var(--accent);
@@ -146,12 +169,15 @@
   td { padding:7px 10px; text-align:right; font-variant-numeric: tabular-nums; white-space:nowrap; }
   tr.row { cursor:pointer; } tr.row:hover { background:#1f1f1f; }
   tr.row.sel { background:#1e222d; outline:1px solid #434651; outline-offset:-1px; }
-  .up { color:var(--up); } .down { color:var(--down); } .dim { color:var(--dim); }
+  .soon { color:#f7a600; } .up { color:var(--up); } .down { color:var(--down); } .dim { color:var(--dim); }
   .rt { color:#f7a600; font-size:9px; vertical-align:super; margin-left:2px; }
   .tag { font-size:9px; padding:0 3px; border-radius:3px; margin-right:4px; vertical-align:1px; }
   .tag.pre { color:#ffa726; background:#ffa72622; } .tag.post { color:#5b8cff; background:#2962ff2e; }
   /* narrow watchlist: tighter cells so all 4 columns fit */
   #side { container-type:inline-size; min-width:0; }
+  table.many td, table.many th { padding-left:5px; padding-right:7px; } table.many td { font-size:12px; }   /* 3 or 4 extra columns */
+  table.many td:first-child, table.many th:first-child { padding-left:12px; }
+  @container (max-width: 300px) { table.c4 :is(td, th):nth-child(6) { display:none; } }
   @container (max-width: 320px) { #side td, #side th { padding-left:5px; padding-right:5px; } #side td { font-size:12px; } }
   /* narrow window (quarter screen / phone): chart on top, watchlist below */
   @media (max-width: 700px) {
@@ -171,13 +197,15 @@
   </div>
   <div id="chart"><div id="legend"></div><div id="cv"></div><div id="pe"></div></div>
   <div id="side">
-    <h3>Watchlist<button id="add" title="add a symbol">+</button></h3>
+    <h3><button id="lname" title="switch list"></button><button id="lset" title="columns and chart elements of this list">Edit</button><button id="add" title="add a symbol to this list">+</button></h3>
+    <div id="lmenu" hidden></div>
+    <div id="lform" hidden></div>
     <div id="search" hidden>
       <input id="q" placeholder="Search: stock, ETF, index, crypto, FX…" autocomplete="off" spellcheck="false">
       <div id="results"></div>
     </div>
     <div id="wlwrap"><table>
-      <thead><tr><th>Symbol</th><th>Last</th><th>Chg%</th><th>Ext</th></tr></thead>
+      <thead id="wlh"></thead>
       <tbody id="wl"></tbody>
     </table></div>
     <div id="pos" hidden></div>
@@ -196,7 +224,11 @@ const toUTC = t => { const g = t + new Date(t * 1000).getTimezoneOffset() * 60; 
 const LWC = LightweightCharts;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
-let symbols = [], quotes = {};
+let symbols = [], quotes = {};                   // symbols = those of the open list
+let lists = [], cur = null, listsRev = 0;        // WL-004: [{id, name, main, config: {cols, show}, symbols}], cur = the open one
+const catalog = new Map();                       // id -> definition, of every symbol on any list
+// what the chart shows while the open list is open (part of the list, not of the settings)
+const show = { trades: true, agent: true, zones: true, discount: true, earnings: true, pe: true, volume: true };
 let state = { id: localStorage.getItem("iv.sym") || "SPY", tf: localStorage.getItem("iv.tf") || "1h" };
 // state = what the chart SHOWS; want = what was last clicked (loading). select() swaps state only when everything
 // for `want` has arrived, so drawings / P/E / E diamonds / live price never land on the previous symbol's candles.
@@ -242,7 +274,7 @@ function saveSettings() {                      // debounced: dragging the color 
   saveTimer = setTimeout(() => fetch("/api/settings", { method: "POST", body: JSON.stringify(cfg) })
     .catch(e => status("settings not saved: " + e.message)), 300);
 }
-const maOn = new Proxy({}, { get: (_, id) => cfg.mas[id]?.on });
+const maOn = new Proxy({}, { get: (_, id) => show[id] ?? cfg.mas[id]?.on });
 
 // ---------- chart
 const chart = LWC.createChart(document.getElementById("cv"), {
@@ -288,9 +320,9 @@ function applyCandleColors() {
 }
 function applyMA(m) {
   const c = cfg.mas[m.id];
-  m.series.applyOptions({ color: c.color, lineWidth: c.width, visible: c.on });
+  m.series.applyOptions({ color: c.color, lineWidth: c.width, visible: maOn[m.id] });
   const btn = document.querySelector(`#mas button[data-ma="${m.id}"]`);
-  if (btn) { btn.classList.toggle("on", c.on); btn.style.setProperty("--c", c.color); }
+  if (btn) { btn.classList.toggle("on", maOn[m.id]); btn.style.setProperty("--c", c.color); }
 }
 function applySettings() { applyCandleColors(); MAS.forEach(applyMA); renderLegend(); applyFit(); }
 
@@ -322,7 +354,8 @@ const shading = {
 candles.attachPrimitive(shading);
 
 // ---------- helpers
-const sym = id => symbols.find(s => s.id === id);
+const sym = id => catalog.get(id);
+const inList = id => symbols.some(s => s.id === id);
 const fmt = (v, d) => v == null ? "" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const pct = v => v == null ? "" : (v >= 0 ? "+" : "") + v.toFixed(2) + "%";
 const cls = v => v == null ? "dim" : v >= 0 ? "up" : "down";
@@ -395,7 +428,7 @@ function renderLegend(param) {
     const v = m.values?.[i];
     return `<span><span data-ma="${m.id}" title="edit" style="color:${cfg.mas[m.id].color}">${m.type} ${m.period}</span> ${v == null ? "—" : fmt(v, d)}</span>`;
   }).join("");
-  const l3 = hover >= 0 ? (eByTime.get(b.time) || []).map(eText).join("") + (cfg.trades && tradesAt.get(b.time) || []).map(t => `<span>${esc(tradeText(t))}</span>`).join("") : "";
+  const l3 = hover >= 0 ? (eByTime.get(b.time) || []).map(eText).join("") + (show.trades && tradesAt.get(b.time) || []).map(t => `<span>${esc(tradeText(t))}</span>`).join("") : "";
   document.getElementById("legend").innerHTML = `<div class="l">${l1}</div><div class="l">${l2}</div>` + (l3 ? `<div class="l">${l3}</div>` : "");
 }
 chart.subscribeCrosshairMove(renderLegend);
@@ -404,8 +437,7 @@ document.getElementById("mas").innerHTML = MAS.map(m =>
 document.getElementById("mas").addEventListener("click", e => {
   const b = e.target.closest("button"); if (!b) return;
   const m = MAS.find(x => x.id === b.dataset.ma);
-  cfg.mas[m.id].on = !cfg.mas[m.id].on;
-  applyMA(m); renderLegend(); saveSettings();
+  setShow(m.id, !maOn[m.id]);
 });
 
 // ---------- settings panel: click a candle or a line (or its legend label) to edit it
@@ -479,7 +511,7 @@ chart.subscribeClick(p => {
   // a click that belongs to the drawing engine (armed tool or a drawing under the cursor) is not a style click
   if (drawings.tool() || String(p.hoveredObjectId ?? "").startsWith("lwcd:")
       || String(p.hoveredObjectId ?? "").startsWith("trade:")) return closePanel();
-  const ma = MAS.find(m => m.series === p.hoveredSeries && cfg.mas[m.id].on);
+  const ma = MAS.find(m => m.series === p.hoveredSeries && maOn[m.id]);
   if (ma) openPanel(ma.id, p.point.x, p.point.y);
   else if (p.hoveredSeries === candles) openPanel("candles", p.point.x, p.point.y);
   else closePanel();
@@ -508,10 +540,12 @@ const withDefaults = d => {                      // agents may send only the sty
 let drawingsId = null, drawingsLoading = false;
 const drawSaveTimers = {}, drawPending = {}, drawLast = {};   // per symbol: a switch never drops a pending save
 // agent layer of the open symbol: snap = id -> JSON as last sent (local times), rev = server revision we hold
-let agent = { id: null, snap: new Map(), rev: 0 };
+// hidden = the ones this list does not show: not in the manager and not in snap, so they can never look "deleted"
+let agent = { id: null, snap: new Map(), hidden: new Map(), rev: 0 };
 let agentRaw = { id: null, res: null };          // last server answer, to rebuild after trades appear
 const agentPending = {};                         // per symbol: { upsert: Map, del: Set, rev }
-const agentList = () => [...agent.snap.values()].map(j => JSON.parse(j));
+const agentList = () => [...agent.snap.values(), ...agent.hidden.values()].map(j => JSON.parse(j));
+const isHidden = d => !show.agent || (!show.zones && /(^|:)zone-/.test(d.id)) || (!show.discount && /(^|:)discount-/.test(d.id));
 // 1m / 1h: a zone covers the whole chart there, so it is painted much fainter. Only on screen: `faded` remembers the
 // real transparency and agentBody() puts it back before anything is saved.
 const faded = new Map(), isZone = d => d.kind === "rectangle" && /(^|:)zone-/.test(d.id), FADED = 95;
@@ -524,9 +558,10 @@ function placeAgent(list) {                      // swap the agent drawings in t
   list = list.map(d => fade(unfade(d)));
   drawingsLoading = true;
   drawings.drawings().filter(isAgent).forEach(d => drawings.remove(d.id));
-  if (cfg.agentDrawings) list.forEach(d => drawings.add(d));
+  list.forEach(d => { if (!isHidden(d)) drawings.add(d); });
   drawingsLoading = false;
-  agent.snap = new Map((cfg.agentDrawings ? drawings.drawings().filter(isAgent) : list).map(d => [d.id, JSON.stringify(d)]));   // the engine's copy
+  agent.snap = new Map(drawings.drawings().filter(isAgent).map(d => [d.id, JSON.stringify(d)]));   // the engine's copy
+  agent.hidden = new Map(list.filter(isHidden).map(d => [d.id, JSON.stringify(unfade(d))]));
   renderAgentBtn();
 }
 function takeAgent(id, res) {                    // server answer -> snap + manager
@@ -534,7 +569,7 @@ function takeAgent(id, res) {                    // server answer -> snap + mana
   const own = positions[id], covered = d => own && /:(avg$|(buy|sell)-\d{4}-)/.test(d.id);
   const list = (res.drawings || []).filter(d => !covered(d)).map(withDefaults).filter(Boolean);
   agentRaw = { id, res };
-  agent = { id, snap: new Map(shiftDrawings(list, toLocal).map(d => [d.id, JSON.stringify(d)])), rev: res.rev || 0 };
+  agent = { id, snap: new Map(shiftDrawings(list, toLocal).map(d => [d.id, JSON.stringify(d)])), hidden: new Map(), rev: res.rev || 0 };
   placeAgent(agentList());
 }
 function fetchDrawings(id) {                     // -> [user layer, {drawings, rev} of the agent layer]
@@ -545,7 +580,7 @@ function fetchDrawings(id) {                     // -> [user layer, {drawings, r
   ]);
 }
 function applyDrawings(id, [mine, theirs]) {     // synchronous: called inside select()'s one-step swap
-  drawingsId = null; agent = { id: null, snap: new Map(), rev: 0 }; closeEditor(); drawings.clear();
+  drawingsId = null; agent = { id: null, snap: new Map(), hidden: new Map(), rev: 0 }; closeEditor(); drawings.clear();
   drawingsLoading = true;
   drawings.importJSON(shiftDrawings(Array.isArray(mine) ? mine : [], toLocal));
   drawingsLoading = false;
@@ -575,7 +610,7 @@ async function sendAgent(id) {
 drawings.on("change", list => {                  // fires on every drag frame -> debounced save
   if (drawingsLoading || !drawingsId) return;
   const id = drawingsId, body = JSON.stringify(shiftDrawings(list.filter(d => !isAgent(d)), toUTC));
-  if (cfg.agentDrawings && agent.id === id) queueAgentChanges(id, list.filter(isAgent));
+  if (agent.id === id) queueAgentChanges(id, list.filter(isAgent));
   renderAgentBtn();
   clearTimeout(drawSaveTimers[id]);
   if (body !== drawLast[id]) drawPending[id] = body; else delete drawPending[id];
@@ -608,7 +643,8 @@ setInterval(async () => {
     applyPositions(p); renderWatchlist();
     if (had !== !!positions[id]) agent.rev = -1;                          // pins <-> trade marks: reload the agent layer
   }
-  if (r.rev === agent.rev) return;
+  if (r.lists !== listsRev && !listTimer && !drag?.on && !pointerDown && editor.hidden && !agentPending[id]) await loadLists();   // an agent (or another tab) changed a list
+  if (id !== drawingsId || r.rev === agent.rev) return;
   if (pointerDown || !editor.hidden || agentPending[id]) return;          // try again on the next tick
   const res = await fetch(`/api/drawings?id=${encodeURIComponent(id)}&layer=agent`).then(r => r.json()).catch(() => null);
   if (Array.isArray(res?.drawings) && id === drawingsId && !pointerDown && editor.hidden && !agentPending[id]) takeAgent(id, res);
@@ -622,18 +658,15 @@ agentBtn.after(fitBtn);
 const tradeBtn = document.createElement("button");
 tradeBtn.id = "tradebtn"; tradeBtn.hidden = true;
 agentBtn.before(tradeBtn);
+const agentCount = () => agent.snap.size + agent.hidden.size;
 function renderAgentBtn() {
-  const n = agent.snap.size;
+  const n = agentCount();
   agentBtn.hidden = !n;
-  agentBtn.className = cfg.agentDrawings ? "on" : "";
+  agentBtn.className = show.agent ? "on" : "";
   agentBtn.textContent = `Agent ${n}`;
-  agentBtn.title = `${n} drawing${n === 1 ? "" : "s"} by your agents on this symbol: click to ${cfg.agentDrawings ? "hide" : "show"}`;
+  agentBtn.title = `${n} drawing${n === 1 ? "" : "s"} by your agents on this symbol: click to ${show.agent ? "hide" : "show"}`;
 }
-agentBtn.addEventListener("click", () => {
-  cfg.agentDrawings = !cfg.agentDrawings; saveSettings();
-  if (!cfg.agentDrawings) closeEditor();
-  placeAgent(agentList());
-});
+agentBtn.addEventListener("click", () => setShow("agent", !show.agent));
 
 // hover text: any drawing with a `tip` shows it in a box while the mouse is over it (no click needed)
 const tipBox = document.createElement("div"); tipBox.id = "dtip"; tipBox.hidden = true;
@@ -752,25 +785,25 @@ function setTradeMarks() {
     tradesAt.get(k).push(t);
   }
   const marks = [];
-  if (cfg.trades) for (const [time, list] of [...tradesAt].sort((a, b) => a[0] - b[0])) for (const side of ["buy", "sell"]) {
+  if (show.trades) for (const [time, list] of [...tradesAt].sort((a, b) => a[0] - b[0])) for (const side of ["buy", "sell"]) {
     const n = list.filter(t => t.side === side).length;
     if (n) marks.push({ time, id: `trade:${side}`, color: side === "buy" ? BUY : SELL, size: 1.2, position: side === "buy" ? "belowBar" : "aboveBar",
                         shape: side === "buy" ? "arrowUp" : "arrowDown", text: n > 1 ? String(n) : "" });
   }
   tradeMarks.setMarkers(marks);
   tradeBtn.hidden = !trades.length && !positions[state.id];
-  tradeBtn.className = cfg.trades ? "on" : "";
+  tradeBtn.className = show.trades ? "on" : "";
   tradeBtn.textContent = `Trades ${trades.length}`;
-  tradeBtn.title = `your trades and average line: click to ${cfg.trades ? "hide" : "show"}`;
+  tradeBtn.title = `your trades and average line: click to ${show.trades ? "hide" : "show"}`;
   avgLine.requestUpdate?.();
 }
-tradeBtn.addEventListener("click", () => { cfg.trades = !cfg.trades; saveSettings(); setTradeMarks(); });
+tradeBtn.addEventListener("click", () => setShow("trades", !show.trades));
 const avgLine = {                                 // dashed line over the full width, label in the middle, no box on the axis
   attached({ requestUpdate }) { this.requestUpdate = requestUpdate; },
   updateAllViews() {},
   paneViews() { return [this.view ||= { zOrder: () => "normal", renderer: () => ({ draw: t => this.draw(t) }) }]; },
   draw(target) {
-    const p = positions[state.id], y = cfg.trades && p?.avg ? candles.priceToCoordinate(p.avg) : null;
+    const p = positions[state.id], y = show.trades && p?.avg ? candles.priceToCoordinate(p.avg) : null;
     if (y == null) return;
     target.useMediaCoordinateSpace(({ context: c, mediaSize }) => {
       const t = `Avg ${fmt(p.avg, sym(state.id)?.decimals ?? 2)}`, x = mediaSize.width / 2;
@@ -832,8 +865,10 @@ let eps = null, epsInfo = null, peCrossY = null, peKey = "";
 const fetchEPS = id => fetch(`/api/fundamentals?id=${encodeURIComponent(id)}`).then(r => r.json()).catch(() => ({ reason: "P/E data unavailable" }));
 function applyEPS(r) {
   epsInfo = r; eps = r?.eps > 0 ? r.eps : null;
-  if (r?.reason !== "loading…") peCol.style.display = r?.eps == null ? "none" : "";   // ETFs, indices, FX: no empty column
+  if (r?.reason !== "loading…") peEmpty = r?.eps == null;                             // ETFs, indices, FX: no empty column
+  peCol.style.display = peEmpty || !show.pe ? "none" : "";
 }
+let peEmpty = false;
 chart.subscribeCrosshairMove(p => { peCrossY = p.point ? p.point.y : null; });
 // "2026-07-26" -> "Jul 26 '26" (or "Jul '26" with "month"); dates are calendar days, shown as-is
 const fmtDay = (iso, mode) => {
@@ -961,16 +996,31 @@ setInterval(() => { renderPE(); renderE(); }, 500);   // rAF pauses in backgroun
 const priceCell = (q, s) => (isOld(q.got && q) ? `<span class="tag late" title="no update since ${clock(q.got)}">old</span>`
   : q.delay ? `<span class="tag late" title="this source runs ${q.delay} minutes behind">${q.delay}m</span>`
   : q.session ? `<span class="tag ${q.session}">${q.session}</span>` : "") + fmt(q.last, s.decimals);
+// columns a list can show beside Symbol + Last: [header, tooltip, name in the editor, cell => [text, class]]
+const colData = {};                              // id -> {high, eps, next, estimated} from /api/columns (slow-moving)
+const daysTo = d => Math.round((dayTs(d) - dayTs(new Date().toLocaleDateString("sv"))) / 86400);
+const COLS = {
+  chg:    ["Chg%", "change today (regular session)", "Today %", q => [pct(q.chg), cls(q.chg)]],
+  ext:    ["Ext", "pre-market / after-hours move", "Pre/post %", q => [pct(q.ext_chg), cls(q.ext_chg)]],
+  profit: ["Profit", "your profit vs average cost", "Your profit %", (q, s) => { const p = positions[s.id]; return [p?.shares && p.avg && q.last ? pct1((q.last / p.avg - 1) * 100) : "", ""]; }],
+  high:   ["High", "distance from the 2-year high", "From 2-year high", (q, s) => { const h = colData[s.id]?.high; return [h && q.last ? (q.last >= h ? "0%" : "−" + ((1 - q.last / h) * 100).toFixed(1) + "%") : "", ""]; }],
+  pe:     ["P/E", "price ÷ earnings of the last 4 quarters", "P/E", (q, s) => { const e = colData[s.id]?.eps; return [e == null || !q.last ? "" : e > 0 ? peText(q.last / e) : "loss", e < 0 ? "dim" : ""]; }],
+  earn:   ["Earn", "days until the next earnings (~ = estimated date)", "Next earnings", (q, s) => { const c = colData[s.id], n = c?.next && daysTo(c.next); return [n == null || n < 0 ? "" : (c.estimated ? "~" : "") + (n ? n + "d" : "today"), n != null && n <= 7 ? "soon" : ""]; }],
+};
+const colsNow = () => cur.config.cols.filter(c => COLS[c]);
+const rowClass = (s, q) => `row ${s.id === want.id ? "sel" : ""} ${isOld(q.got && q) ? "old" : ""}`;
 function renderWatchlist() {
-  if (drag?.on) return;                           // don't rebuild the rows under a drag (quotes poll every 10 s)
+  if (drag?.on || !cur) return;                   // don't rebuild the rows under a drag (quotes poll every 10 s)
+  const cols = colsNow(), table = document.getElementById("wlh").parentElement;
+  table.className = (cols.length > 2 ? "many " : "") + "c" + cols.length;
+  document.getElementById("wlh").innerHTML = `<tr><th>Symbol</th><th>Last</th>${cols.map(c => `<th title="${COLS[c][1]}">${COLS[c][0]}</th>`).join("")}</tr>`;
   document.getElementById("wl").innerHTML = symbols.map(s => {
-    const q = quotes[s.id] || {};
-    return `<tr class="row ${s.id === want.id ? "sel" : ""} ${isOld(q.got && q) ? "old" : ""}" data-id="${esc(s.id)}" title="${esc(s.name)} · ${q.src || ""}">
-      <td><b>${esc(s.id)}</b>${q.src === "tradegate" ? '<span class="rt">RT</span>' : ""}${positions[s.id]?.shares ? '<span class="held" title="you own it"></span>' : ""}</td>
-      <td>${priceCell(q, s)}</td>
-      <td class="${cls(q.chg)}">${pct(q.chg)}</td>
-      <td class="last ${cls(q.ext_chg)}">${pct(q.ext_chg)}<button class="del" title="remove ${esc(s.id)} from the watchlist">✕</button></td></tr>`;
-  }).join("");
+    const q = quotes[s.id] || {}, cells = [[priceCell(q, s), ""], ...cols.map(c => COLS[c][3](q, s))];
+    return `<tr class="${rowClass(s, q)}" data-id="${esc(s.id)}" title="${esc(s.name)} · ${q.src || ""}">
+      <td><b>${esc(s.id)}</b>${q.src === "tradegate" ? '<span class="rt">RT</span>' : ""}${positions[s.id]?.shares ? '<span class="held" title="you own it"></span>' : ""}</td>`
+      + cells.map(([t, c], i) => `<td class="${i === cells.length - 1 ? "last" : ""}"><span class="${c}">${t}</span>${i === cells.length - 1
+        ? `<button class="del" title="remove ${esc(s.id)} from ${esc(cur.name)}">✕</button>` : ""}</td>`).join("") + `</tr>`;
+  }).join("") || `<tr><td class="empty" colspan="${cols.length + 2}">This list is empty. Add a symbol with +</td></tr>`;
 }
 document.getElementById("wl").addEventListener("click", e => {
   if (justDragged) return;                        // the mouseup of a drag is not a click
@@ -1003,9 +1053,9 @@ function endDrag(commit) {
     const [s] = symbols.splice(from, 1);
     const to = d.before === null ? symbols.length : symbols.findIndex(x => x.id === d.before);
     symbols.splice(to, 0, s);
-    fetch("/api/watchlist/move", { method: "POST", body: JSON.stringify({ id: d.id, before: d.before }) })
+    fetch("/api/watchlist/move", { method: "POST", body: JSON.stringify({ list: cur.id, id: d.id, before: d.before }) })
       .then(r => { if (!r.ok) throw new Error(r.status); })
-      .catch(e => { status("order not saved: " + e.message); fetch("/api/symbols").then(r => r.json()).then(l => { symbols = l; renderWatchlist(); }); });
+      .catch(e => { status("order not saved: " + e.message); loadLists(); });
   }
   renderWatchlist();
 }
@@ -1033,32 +1083,160 @@ document.addEventListener("mouseup", () => { if (drag) endDrag(true); });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && drag?.on) endDrag(false); });
 
 // ---------- remove (WL-002): ✕ on hover -> off the list at once; drawings stay in the database. Undo for 6 s.
-let undoInfo = null, undoTimer;
-async function removeSymbol(id) {
-  const i = symbols.findIndex(s => s.id === id);
-  if (i < 0) return;
-  const r = await fetch("/api/watchlist/remove", { method: "POST", body: JSON.stringify({ id }) });
-  if (!r.ok) return status("not removed: " + ((await r.json().catch(() => ({}))).error || r.status));
-  const [def] = symbols.splice(i, 1);
-  undoInfo = { def, before: symbols[i]?.id ?? null };
-  renderWatchlist();
-  if (state.id === id && symbols.length) select(symbols[Math.min(i, symbols.length - 1)].id, state.tf);
-  else if (!symbols.length) status("watchlist is empty: add a symbol with +");
-  document.getElementById("undo-t").textContent = `${id} removed`;
+let undoInfo = null, undoTimer;                 // undoInfo = what "Undo" does
+const post = async (url, body) => {
+  const r = await fetch(url, { method: "POST", body: JSON.stringify(body) }), d = await r.json().catch(() => ({ error: "server error" }));
+  if (!r.ok) throw new Error(d.error || r.status);
+  return d;
+};
+function offerUndo(text, fn) {
+  undoInfo = fn;
+  document.getElementById("undo-t").textContent = text;
   document.getElementById("undo").hidden = false;
   clearTimeout(undoTimer);
   undoTimer = setTimeout(() => { document.getElementById("undo").hidden = true; undoInfo = null; }, 6000);
 }
 document.getElementById("undo-a").onclick = async () => {
-  const u = undoInfo; if (!u) return;
+  const fn = undoInfo; if (!fn) return;
   undoInfo = null; clearTimeout(undoTimer); document.getElementById("undo").hidden = true;
-  const r = await fetch("/api/watchlist/add", { method: "POST", body: JSON.stringify({ yahoo: u.def.yahoo }) });
-  if (!r.ok) return status("undo failed");
-  const d = await r.json();
-  if (u.before) await fetch("/api/watchlist/move", { method: "POST", body: JSON.stringify({ id: d.id, before: u.before }) });
-  symbols = await fetch("/api/symbols").then(r => r.json());
-  renderWatchlist(); pollQuotes();
+  try { await fn(); } catch (e) { status("undo failed: " + e.message); }
 };
+async function removeSymbol(id) {
+  const list = cur.id, i = symbols.findIndex(s => s.id === id);
+  if (i < 0) return;
+  try { await post("/api/watchlist/remove", { list, id }); } catch (e) { return status("not removed: " + e.message); }
+  const l = lists.find(x => x.id === list), [def] = l.symbols.splice(l.symbols.findIndex(s => s.id === id), 1), before = l.symbols[i]?.id ?? null;
+  renderWatchlist();
+  if (state.id === id && symbols.length) select(symbols[Math.min(i, symbols.length - 1)].id, state.tf);
+  offerUndo(`${id} removed from ${l.name}`, async () => {
+    const d = await post("/api/watchlist/add", { list, yahoo: def.yahoo });
+    if (before) await post("/api/watchlist/move", { list, id: d.id, before });
+    await loadLists(); pollQuotes();
+  });
+}
+
+// ---------- lists (WL-004): "Portfolio" (main) + any others. A list = its symbols + its look: columns here and which
+// elements the chart shows while it is open. Both live in the list on the server, so agents can set them too.
+const SHOW = { trades: "Trades + average", agent: "Agent drawings", zones: "Risk zones", discount: "Discount lines", earnings: "Earnings ◆E", pe: "P/E column", volume: "Volume",
+               ...Object.fromEntries(MAS.map(m => [m.id, `${m.type} ${m.period}`])) };
+const lName = document.getElementById("lname"), lSet = document.getElementById("lset"), lMenu = document.getElementById("lmenu"), lForm = document.getElementById("lform");
+let listTimer = null;                            // a look change waiting to be saved
+async function loadLists() {                     // from the server; keeps the open list and symbol where possible
+  if (listTimer) await flushLists();
+  const r = await fetch("/api/lists").then(r => r.json()).catch(() => null);
+  if (!r?.lists || listTimer) return;             // changed meanwhile: the save brings a new revision, then this runs again
+  lists = r.lists; listsRev = r.rev;
+  lists.forEach(l => l.symbols.forEach(s => catalog.set(s.id, s)));
+  const id = cur?.id ?? +localStorage.getItem("iv.list");
+  cur = lists.find(l => l.id === id) || lists.find(l => l.main);
+  symbols = cur.symbols;
+  applyShow(); renderListName(); renderWatchlist(); loadColumns();
+}
+function openList(id) {
+  cur = lists.find(l => l.id === id) || lists.find(l => l.main);
+  symbols = cur.symbols;
+  localStorage.setItem("iv.list", cur.id);
+  prefetching = null; openSearch(false);
+  applyShow(); renderListName(); renderWatchlist(); loadColumns(); pollQuotes();
+  if (!inList(want.id) && symbols.length) select(symbols[0].id, want.tf); else prefetch(want.tf);
+}
+function renderListName() {
+  lName.innerHTML = `${esc(cur.name)}<i>▾</i>`;
+  lMenu.innerHTML = lists.map(l => `<div data-id="${l.id}" class="${l === cur ? "on" : ""}"><span>${esc(l.name)}</span><small>${l.symbols.length}</small></div>`).join("")
+    + `<div class="new">+ New list</div>`;
+}
+let colSeq = 0;
+async function loadColumns() {                   // 2-year high, EPS, next earnings: only when a column needs them
+  if (!cur || !symbols.length || !cur.config.cols.some(c => ["high", "pe", "earn"].includes(c))) return;
+  const seq = ++colSeq, r = await fetch(`/api/columns?list=${cur.id}`).then(r => r.json()).catch(() => null);
+  if (!r || r.error) return;
+  Object.assign(colData, r);
+  if (seq === colSeq) renderWatchlist();
+}
+function applyShow() {                           // the open list's chart elements -> chart
+  for (const k in SHOW) show[k] = cur.config.show[k] ?? cfg.mas[k]?.on ?? true;
+  MAS.forEach(applyMA); renderLegend();
+  volume.applyOptions({ visible: show.volume });
+  eLayer.style.display = show.earnings ? "" : "none";
+  peCol.style.display = peEmpty || !show.pe ? "none" : "";
+  setTradeMarks();
+  if (!show.agent) closeEditor();
+  if (agent.id) placeAgent(agentList());
+}
+function saveList(change) {                      // debounced: several clicks = one write
+  cur.pending = { ...cur.pending, ...change };
+  clearTimeout(listTimer); listTimer = setTimeout(flushLists, 400);
+}
+async function flushLists() {
+  clearTimeout(listTimer); listTimer = null;
+  for (const l of lists.filter(l => l.pending)) {
+    const p = l.pending; delete l.pending;
+    try { await post("/api/lists/update", { list: l.id, ...p }); }
+    catch (e) { status("list not saved: " + e.message); }
+  }
+}
+addEventListener("pagehide", () => lists.forEach(l => l.pending && navigator.sendBeacon("/api/lists/update", JSON.stringify({ list: l.id, ...l.pending }))));
+function setShow(k, on) {                        // top-bar buttons and the editor: always for the open list
+  cur.config.show[k] = on;
+  if (on && (k === "zones" || k === "discount")) cur.config.show.agent = true;   // they are agent drawings
+  applyShow(); saveList({ config: cur.config });
+  if (!lForm.hidden) openForm(false);
+}
+function openMenu(open = lMenu.hidden) { lMenu.hidden = !open; lName.classList.toggle("on", open); }
+function closeForm() { lForm.hidden = true; lSet.classList.remove("on"); }
+function openForm(focus = false) {
+  const n = colsNow().length, chip = (attr, k, t, on, off = false) => `<button data-${attr}="${k}" class="${on ? "on" : ""}" ${off ? "disabled" : ""}>${t}</button>`;
+  const typed = lForm.hidden ? cur.name : lForm.querySelector("input")?.value ?? cur.name, i = lists.indexOf(cur);
+  openSearch(false); lForm.hidden = false; lSet.classList.add("on");
+  lForm.innerHTML = `<input maxlength="30" spellcheck="false" title="name of the list">
+    <label>Columns (up to 4)</label><div class="chips">${Object.keys(COLS).map(c => chip("col", c, COLS[c][2], colsNow().includes(c), n >= 4 && !colsNow().includes(c))).join("")}</div>
+    <label>On the chart</label><div class="chips">${Object.keys(SHOW).map(k => chip("show", k, SHOW[k], show[k] && (show.agent || !["zones", "discount"].includes(k)))).join("")}</div>
+    <div class="foot"><button data-do="up" title="move this list up" ${i ? "" : "disabled"}>↑</button><button data-do="down" title="move this list down" ${i < lists.length - 1 ? "" : "disabled"}>↓</button><small>${i + 1} of ${lists.length}</small>
+      ${cur.main ? "" : `<button class="rm" data-do="remove">Remove list</button>`}<button class="ok" data-do="close">Done</button></div>`;
+  const inp = lForm.querySelector("input"); inp.value = focus ? cur.name : typed;
+  if (focus) { inp.focus(); inp.select(); }
+}
+function rename(v) {
+  v = v.trim().replace(/\s+/g, " ");
+  if (!v || v === cur.name) return;
+  if (lists.some(l => l !== cur && l.name.toLowerCase() === v.toLowerCase())) return status(`there is already a list called ${v}`);
+  cur.name = v; renderListName(); renderWatchlist(); saveList({ name: v });
+}
+lForm.addEventListener("input", e => rename(e.target.value));
+lForm.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === "Escape") { e.stopPropagation(); closeForm(); } });
+lForm.addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const { col, show: el, do: act } = b.dataset;
+  if (col) {                                      // shown in the fixed order of COLS
+    const on = new Set(colsNow()); on.has(col) ? on.delete(col) : on.add(col);
+    cur.config.cols = Object.keys(COLS).filter(c => on.has(c));
+    saveList({ config: cur.config }); renderWatchlist(); loadColumns(); openForm();
+  } else if (el) setShow(el, !b.classList.contains("on"));
+  else if (act === "close") closeForm();
+  else if (act === "up" || act === "down") {
+    const i = lists.indexOf(cur), to = i + (act === "up" ? -1 : 1);
+    lists.splice(i, 1); lists.splice(to, 0, cur);
+    renderListName(); openForm(); saveList({ place: to + 1 });
+  } else if (act === "remove") {
+    const l = cur;
+    await flushLists();                           // a change made just before belongs to the list too
+    try { await post("/api/lists/remove", { list: l.id }); } catch (err) { return status("not removed: " + err.message); }
+    lists = lists.filter(x => x !== l); closeForm(); openList(null);
+    offerUndo(`List "${l.name}" removed`, async () => { await post("/api/lists/restore", { list: l.id }); await loadLists(); openList(l.id); });
+  }
+});
+lSet.onclick = () => lForm.hidden ? openForm() : closeForm();
+lName.onclick = () => openMenu();
+document.addEventListener("mousedown", e => { if (!lMenu.hidden && !e.target.closest("#lmenu, #lname")) openMenu(false); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") openMenu(false); });
+lMenu.addEventListener("click", async e => {
+  const d = e.target.closest("div[data-id], .new"); if (!d) return;
+  openMenu(false);
+  if (d.dataset.id) { closeForm(); return openList(+d.dataset.id); }
+  let n = "New list"; for (let i = 2; lists.some(l => l.name.toLowerCase() === n.toLowerCase()); i++) n = `New list ${i}`;
+  try { const { id } = await post("/api/lists/add", { name: n }); await loadLists(); openList(id); closeForm(); openForm(true); }
+  catch (err) { status("list not created: " + err.message); }
+});
 
 // ---------- add symbols (WL-001): "+" -> search box -> Yahoo search -> click / Enter adds to the end of the list
 const addBtn = document.getElementById("add"), searchBox = document.getElementById("search"),
@@ -1066,7 +1244,7 @@ const addBtn = document.getElementById("add"), searchBox = document.getElementBy
 let results = [], resOn = 0, searchTimer, searchSeq = 0;
 function openSearch(open = searchBox.hidden) {
   searchBox.hidden = !open; addBtn.classList.toggle("on", open);
-  if (open) { qIn.value = ""; results = []; resBox.innerHTML = ""; qIn.focus(); }
+  if (open) { closeForm(); qIn.value = ""; results = []; resBox.innerHTML = ""; qIn.focus(); }
 }
 function renderResults(msg) {
   if (msg) { resBox.innerHTML = `<div class="msg">${esc(msg)}</div>`; return; }
@@ -1078,11 +1256,12 @@ async function pickResult(r) {
   if (!r) return;
   if (r.id) { openSearch(false); return select(r.id, state.tf); }   // already listed: just open it
   renderResults(`adding ${r.yahoo}…`);
-  const res = await fetch("/api/watchlist/add", { method: "POST", body: JSON.stringify({ yahoo: r.yahoo }) });
+  const res = await fetch("/api/watchlist/add", { method: "POST", body: JSON.stringify({ list: cur.id, yahoo: r.yahoo }) });
   const d = await res.json().catch(() => ({ error: "server error" }));
   if (!res.ok) return renderResults(d.error || "could not add");
-  if (!sym(d.id)) symbols.push(d);
-  openSearch(false); renderWatchlist();
+  catalog.set(d.id, d);
+  if (!inList(d.id)) symbols.push(d);
+  openSearch(false); renderListName(); renderWatchlist(); loadColumns();
   await select(d.id, state.tf);
   pollQuotes();
   document.querySelector(`#wl tr[data-id="${CSS.escape(d.id)}"]`)?.scrollIntoView({ block: "nearest" });
@@ -1095,7 +1274,7 @@ qIn.addEventListener("input", () => {
   searchTimer = setTimeout(async () => {
     const seq = ++searchSeq;
     renderResults("searching…");
-    const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`).then(r => r.json()).catch(() => ({ error: "search failed" }));
+    const r = await fetch(`/api/search?list=${cur.id}&q=${encodeURIComponent(q)}`).then(r => r.json()).catch(() => ({ error: "search failed" }));
     if (seq !== searchSeq) return;                 // a newer search is running
     if (r.error) return renderResults(r.error);
     results = r; resOn = 0;
@@ -1143,7 +1322,7 @@ async function select(id, tf) {
   if (view) restoreView(view);
   if (cfg.fit) candles.priceScale().applyOptions({ autoScale: true });   // a hand-dragged price axis re-fits on a switch
   if (symbolChanged) applyDrawings(id, dr);
-  else if (agent.id === id && agent.snap.size) placeAgent(agentList());   // zones: faint on 1m/1h, normal on 1W/1M
+  else if (agent.id === id && agentCount()) placeAgent(agentList());   // zones: faint on 1m/1h, normal on 1W/1M
   renderPos(); renderFresh();
   if (cached && Date.now() - cached.t > 20000) loadCandles(false);         // shown at once from memory, now brought up to date
   if (er?.refreshing) lateEarnings(id);
@@ -1177,19 +1356,19 @@ const fetchCandles = (id, tf) => fetch(`/api/candles?id=${encodeURIComponent(id)
   .then(res => { if (!res.error) { const k = id + "|" + tf; chartCache.delete(k); chartCache.set(k, { res, t: Date.now() });
                                    if (chartCache.size > 40) chartCache.delete(chartCache.keys().next().value); } return res; })
   .catch(e => ({ error: e.message }));
-let prefetching = null;
-async function prefetch(tf) {                     // the rest of the watchlist on this timeframe, one by one (gentle on Yahoo)
-  if (prefetching === tf) return;
-  prefetching = tf;
+let prefetching = null;                          // {tf, list} of the running round
+async function prefetch(tf) {                     // the rest of the list on this timeframe, one by one (gentle on Yahoo)
+  if (prefetching?.tf === tf && prefetching.list === cur.id) return;
+  const me = prefetching = { tf, list: cur.id };
   await new Promise(r => setTimeout(r, 1500));
-  for (const s of [...symbols]) {
-    if (prefetching !== tf) return;
+  for (const s of symbols.slice(0, 25)) {
+    if (prefetching !== me) return;
     if (chartCache.has(s.id + "|" + tf)) continue;
     const r = await fetchCandles(s.id, tf);
     if (r.error) break;                           // the source has a problem: don't push it
     await new Promise(r => setTimeout(r, 400));
   }
-  if (prefetching === tf) prefetching = null;
+  if (prefetching === me) prefetching = null;
 }
 // fit=true: jump to the latest bars (symbol/timeframe switch); false: silent refresh, keep the view
 function applyCandles(res, fit) {
@@ -1272,7 +1451,7 @@ function applyLive() {
 
 async function pollQuotes() {
   try {
-    const r = await fetch("/api/quotes");
+    const r = await fetch(`/api/quotes?list=${cur?.id ?? ""}`);
     if (r.status === 401) return location.href = "/login.html";   // session expired / logged out elsewhere
     const list = await r.json();
     const now = Date.now();
@@ -1285,7 +1464,7 @@ async function pollQuotes() {
 }
 // an older answer (Yahoo's servers are not always in sync) never overwrites a newer price
 const newer = (n, o) => !o || (n.time ?? 0) >= (o.time ?? 0);
-const setTitle = () => document.title = `${state.id} ${fmt(quotes[state.id]?.last, sym(state.id)?.decimals)} · investingview`;
+const setTitle = () => state.id && (document.title = `${state.id} ${fmt(quotes[state.id]?.last, sym(state.id)?.decimals)} · investingview`);
 
 // ---------- fast lane (UI-006): the chart's symbol every 1 s while the tab is visible; the watchlist stays at 10 s.
 // The server shares a 1 s cache per symbol and pauses itself for 5 min after a Yahoo 429 (answers {backoff}).
@@ -1307,11 +1486,12 @@ function updateRow(id) {
   if (drag?.on) return;
   const tr = document.querySelector(`#wl tr.row[data-id="${CSS.escape(id)}"]`), s = sym(id), q = quotes[id];
   if (!tr || !s || !q) return;
-  const [, price, chg, ext] = tr.cells;
-  price.innerHTML = priceCell(q, s); tr.classList.toggle("old", isOld(q));
-  chg.className = cls(q.chg); chg.textContent = pct(q.chg);
-  ext.className = "last " + cls(q.ext_chg);
-  if (ext.firstChild?.nodeType === 3) ext.firstChild.nodeValue = pct(q.ext_chg); else ext.prepend(pct(q.ext_chg));
+  tr.className = rowClass(s, q);
+  [[priceCell(q, s), ""], ...colsNow().map(c => COLS[c][3](q, s))].forEach(([t, c], i) => {
+    const el = tr.cells[i + 1]?.firstElementChild; if (!el) return;
+    if (el.innerHTML !== t) el.innerHTML = t;
+    el.className = c;
+  });
 }
 
 async function logout() {
@@ -1327,11 +1507,11 @@ async function logout() {
   meEl.append("Logged in as " + (await me.json()).username, out);
   mergeSettings(await fetch("/api/settings").then(r => r.json()).catch(() => ({})));
   applySettings();
-  symbols = await fetch("/api/symbols").then(r => r.json());
-  if (!symbols.length) return status("watchlist is empty");
-  if (!sym(state.id)) state.id = symbols[0].id;
-  renderWatchlist();
-  await select(state.id, TFS[state.tf] ? state.tf : "1h");
+  await loadLists();
+  if (!cur) return status("⚠ No server");
+  if (!inList(state.id)) state.id = (symbols[0] || lists.flatMap(l => l.symbols)[0])?.id;
+  if (state.id) await select(state.id, TFS[state.tf] ? state.tf : "1h");
+  setInterval(loadColumns, 600000);
   pollQuotes(); setInterval(pollQuotes, 10000);
   setInterval(renderFresh, 1000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { shownSince = Date.now(); pollQuotes(); } });

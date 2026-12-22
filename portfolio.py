@@ -164,3 +164,18 @@ def overviews(uid, syms):
     pos = positions(uid)
     with ThreadPoolExecutor(max_workers=5) as ex:
         return list(ex.map(lambda s: overview(s, pos.get(s["id"])), syms))
+
+
+def columns(syms):
+    """What the list columns need beyond quotes and positions: {id: {high, eps, next, estimated}}; a failing source = None."""
+    def one(s):
+        def part(fn):
+            try:
+                return fn() or {}
+            except Exception:
+                return {}
+        nxt = part(lambda: pool.get_earnings(s)).get("next") or {}
+        return s["id"], {"high": part(lambda: price_range(s)).get("high"), "eps": part(lambda: pool.fetch_eps(s)).get("eps"),
+                         "next": nxt.get("date"), "estimated": bool(nxt.get("estimated"))}
+    with ThreadPoolExecutor(max_workers=5) as ex:
+        return dict(ex.map(one, syms))

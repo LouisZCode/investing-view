@@ -18,6 +18,8 @@ Moving averages: **SMA 50 / SMA 200** (on by default) and **EMA 20 / EMA 50** (o
 
 **Customize the look:** click a candle or a moving-average line (or its name in the legend) to open a small panel: candles = up/down color, lines = color + thickness. Every change applies instantly and auto-saves to your account, so it survives restarts and browser changes.
 
+**Lists:** click the name at the top right (**Portfolio ▾**) to switch lists or make a new one. **Edit** next to it changes the open list: its name, its columns (up to 4: today, pre/post, your profit, distance from the 2-year high, P/E, days to earnings), what the chart shows (trades, zones, discount lines, earnings, P/E column, volume, moving averages) and its place. The on/off buttons above the chart also belong to the open list. A symbol can be on several lists; its drawings and trades are the same everywhere. In a narrow window the 4th column is hidden.
+
 **Your position:** under the watchlist: profit, shares × average cost, worth now, place in the 2-year range, P/E, next earnings and the total of all positions. On the chart: red ▲ = you bought in that candle, blue ▼ = you sold (hover for shares and price), dashed blue line = your average. Trades come from your agents (`record_trades`) and are computed first in, first out. "Trades N" in the top bar hides them.
 
 **Is this price fresh?** Top right: *Live*, *Delayed 15 min*, *Closed* or *⚠ Old price*. Rows without an update for 45 s go grey.
@@ -53,7 +55,7 @@ Register it in the agent's MCP config (pi: `~/.pi/agent/mcp.json`):
 "investingview": {"url": "http://localhost:8790/mcp",
   "headers": {"Authorization": "!echo Bearer $(security find-generic-password -s investingview-mcp -a pi -w)"}}
 ```
-Check with `pi mcp list`, then paste this into the agent: *"Use the investingview MCP server: list your tools, then draw the 2-year risk zones and the discount lines on NVDA and tell me where it trades relative to them."* Tools (22): `get_symbol_overview`, positions and trades, watchlist (list, search, add, remove, set the order in one call), prices (candles incl. daily, daily closes for up to 25 symbols at once), the 4 drawing recipes (incl. many buy/sell pins in one call; a pin's hover shows exactly the agent's text, e.g. "5% → 8%"), list / delete / clear drawings, and the full drawing guide. Everything an agent changes is tagged with its name and logged.
+Check with `pi mcp list`, then paste this into the agent: *"Use the investingview MCP server: list your tools, then draw the 2-year risk zones and the discount lines on NVDA and tell me where it trades relative to them."* Tools (25): lists, `get_symbol_overview`, positions and trades, watchlist (list, search, add, remove, set the order in one call), prices (candles incl. daily, daily closes for up to 25 symbols at once), the 4 drawing recipes (incl. many buy/sell pins in one call; a pin's hover shows exactly the agent's text, e.g. "5% → 8%"), list / delete / clear drawings, and the full drawing guide. Everything an agent changes is tagged with its name and logged.
 
 **Draw the recipes from the terminal** (the same code the MCP tools use; shows up on the open chart within ~2 s):
 ```

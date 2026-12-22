@@ -151,6 +151,10 @@
 - On macOS 26+ menu bar items have no per-app windows in `CGWindowListCopyWindowInfo`, so a script can't check whether a status item is visible; ask the person (and without Screen Recording permission `screencapture` fails).
 - "Menu bar" for Luis can mean the Dock: confirm with a screenshot before building.
 
+## 2026-12-22: lists
+- **Hiding is not deleting:** the page saves agent drawings by comparing the chart with its last copy. Anything taken off the chart must also leave that copy (`agent.snap`), or the next save deletes it in the database.
+- The menu bar app serves the working folder: a half-done `index.html` is live at once, and any `manage.py` call runs migrations on the real database. Build bigger changes in a copy (`rsync` without `.git` and `data`) and stop the app before copying back.
+
 ## 2026-12-22: audit
 - **Nasdaq (`api.nasdaq.com`) hangs for Python and curl** (even with browser headers) while a real browser gets an answer in 0.2 s. So: short timeout, 1 h pause after a failure, never overwrite saved results with an empty answer, estimate the next date from last year's (+ 52 weeks).
 - **Average cost depends on the method.** FIFO matches the broker's average closely; the running average is far off after partial sells. Always FIFO here.

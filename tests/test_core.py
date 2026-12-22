@@ -91,6 +91,71 @@ class Trades(Base):
         self.assertRaises(ValueError, db.remove_trades, other, ids)
 
 
+class Lists(Base):
+    B = {"id": "BBB", "name": "B", "group": "stock", "yahoo": "BBB", "decimals": 2}
+
+    def test_old_watchlist_becomes_portfolio_once(self):
+        with db.connect() as con:
+            uid = con.execute("INSERT INTO users (username, pw_hash, created) VALUES (?, 'x', 0)", (f"old{Base.n}",)).lastrowid
+            db.upsert_symbol(self.B, con)
+            con.executemany("INSERT INTO watchlist (user_id, symbol_id, pos, status) VALUES (?, ?, ?, ?)", [(uid, "TST", 1, "active"), (uid, "BBB", 0, "removed")])
+            con.execute("INSERT INTO settings VALUES (?, ?)", (uid, json.dumps({"mas": {"sma50": {"on": False}}, "agentDrawings": False})))
+        db.init(); db.init()
+        l, = db.lists(uid)
+        self.assertEqual((l["name"], l["main"], [s["id"] for s in l["symbols"]]), ("Portfolio", True, ["TST"]))
+        self.assertEqual([s["id"] for s in db.watchlist(uid, "removed")], ["BBB"])
+        self.assertEqual((l["config"]["show"]["sma50"], l["config"]["show"]["agent"], l["config"]["show"]["zones"]), (False, False, True))
+
+    def test_lists_are_independent(self):
+        lid = db.add_list(self.uid, "Ideas")
+        db.add_to_watchlist(self.uid, SYM, lid=lid)
+        db.add_to_watchlist(self.uid, self.B, lid=lid)
+        db.remove_from_watchlist(self.uid, "TST", lid=lid)
+        self.assertEqual([[s["id"] for s in l["symbols"]] for l in db.lists(self.uid)], [["TST"], ["BBB"]])
+        self.assertIn("BBB", [s["id"] for s in db.watched_symbols()])
+
+    def test_look_changes_only_what_is_given(self):
+        lid = db.add_list(self.uid, "Ideas")
+        db.update_list(self.uid, lid, config={"show": {"zones": False}})
+        db.update_list(self.uid, lid, name="Later", config={"cols": ["pe"]}, place=1)
+        l = db.lists(self.uid)[0]
+        self.assertEqual((l["name"], l["config"]["cols"], l["config"]["show"]["zones"], l["config"]["show"]["discount"]), ("Later", ["pe"], False, True))
+
+    def test_bad_changes_are_refused(self):
+        lid = db.add_list(self.uid, "Ideas")
+        for bad in ({"name": "portfolio"}, {"name": " "}, {"config": {"cols": ["nope"]}}, {"config": {"cols": list(db.COLS)}}, {"config": {"show": {"zones": 1}}}):
+            self.assertRaises(ValueError, db.update_list, self.uid, lid, **bad)
+        self.assertRaises(ValueError, db.remove_list, self.uid, None)                       # the main list stays
+        other = db.add_user(f"x{Base.n}", "password")
+        self.assertRaises(ValueError, db.update_list, other, lid, name="mine")              # someone else's list
+        self.assertRaises(ValueError, db.watchlist, other, lid=lid)
+
+    def test_removed_list_comes_back_whole(self):
+        lid = db.add_list(self.uid, "Ideas", {"cols": ["high"]})
+        db.add_to_watchlist(self.uid, self.B, lid=lid)
+        db.remove_list(self.uid, lid)
+        self.assertEqual(len(db.lists(self.uid)), 1)
+        db.remove_list(self.uid, lid, restore=True)
+        l = db.lists(self.uid)[1]
+        self.assertEqual((l["config"]["cols"], [s["id"] for s in l["symbols"]]), (["high"], ["BBB"]))
+
+    def test_agent_tools(self):
+        r = self.call("create_list", name="AI picks", symbols=["TST"], columns=["high"], chart={"trades": True})[1]
+        self.assertEqual((r["columns"], r["chart"]["trades"], r["symbols"]), (["high"], True, ["TST"]))
+        self.assertEqual(self.call("update_list", list="ai PICKS", chart={"pe": False})[1]["chart"]["pe"], False)
+        err, msg = self.call("add_symbols", symbols=["TST"], list="nope")
+        self.assertTrue(err and "AI picks" in msg)
+        self.assertEqual(self.call("remove_list", list="AI picks")[1]["lists"], ["Portfolio"])
+        self.assertTrue(self.call("remove_list", list="Portfolio")[0])
+
+    def test_symbols_off_screen_are_polled_less(self):
+        got = []
+        with mock.patch.object(pool, "load_symbols", lambda: [SYM, self.B]), mock.patch.dict(pool._quotes, clear=True), \
+                mock.patch.object(pool, "fetch_quote", lambda s: got.append(s["id"]) or {"id": s["id"]}):
+            pool.fetch_all_quotes({"TST"}); pool.fetch_all_quotes({"TST"}, max_age=0); pool.fetch_all_quotes({"TST"}, max_age=0)
+        self.assertEqual((got.count("TST"), got.count("BBB")), (3, 1))
+
+
 class Drawings(Base):
     def test_nan_is_refused(self):
         self.assertTrue(self.call("draw_average_line", symbol="TST", price="nan")[0])

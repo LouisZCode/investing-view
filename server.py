@@ -24,6 +24,11 @@ STATIC = os.path.join(pool.ROOT, "static")
 COOKIE = "iv_session"
 
 
+def list_id(q):
+    """The list a request is about (?list= or body.list); none = the main list."""
+    return int(q["list"]) if q and q.get("list") else None
+
+
 def known_symbol(sid):
     if not pool.symbol_by_id(sid):
         raise ValueError("unknown symbol")
@@ -132,12 +137,16 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"username": user["username"]})
             if url.path == "/api/symbols":
                 return self._json(db.watchlist(user["id"]))
+            if url.path == "/api/lists":                   # all lists with their symbols, columns and chart elements (WL-004)
+                return self._json({"lists": db.lists(user["id"]), "rev": db.lists_rev(user["id"])})
+            if url.path == "/api/columns":                 # ?list= : 2-year high, EPS, next earnings per symbol (slow-moving)
+                return self._json(portfolio.columns(db.watchlist(user["id"], lid=list_id(q))))
             if url.path == "/api/history":                 # newest first; ?id= for one symbol, ?limit= (max 500)
                 return self._json(db.history(user["id"], q.get("id") or None, min(int(q.get("limit", 100)), 500)))
             if url.path == "/api/watchlist/removed":       # hidden (removed) symbols, for a later "show removed" view
                 return self._json(db.watchlist(user["id"], "removed"))
             if url.path == "/api/search":                  # Yahoo search, marked when already on this user's list
-                mine = {s["yahoo"]: s["id"] for s in db.watchlist(user["id"])}
+                mine = {s["yahoo"]: s["id"] for s in db.watchlist(user["id"], lid=list_id(q))}
                 res = pool.search(q.get("q", "").strip()[:60]) if q.get("q", "").strip() else []
                 return self._json([dict(r, id=mine.get(r["yahoo"])) for r in res])
             if url.path == "/api/settings":
@@ -151,7 +160,8 @@ class Handler(SimpleHTTPRequestHandler):
                     return self._json({"drawings": db.get_drawings(user["id"], sid, "agent"), "rev": db.agent_rev(user["id"], sid)})
                 return self._json(db.get_drawings(user["id"], sid))
             if url.path == "/api/drawings/rev":            # live refresh: the chart polls this every 2 s
-                return self._json({"rev": db.agent_rev(user["id"], known_symbol(q.get("id", ""))), "trades": db.trade_rev(user["id"])})
+                return self._json({"rev": db.agent_rev(user["id"], known_symbol(q.get("id", ""))), "trades": db.trade_rev(user["id"]),
+                                   "lists": db.lists_rev(user["id"])})
             if url.path == "/api/positions":               # all positions; with ?id= also that symbol's trades
                 sid = known_symbol(q["id"]) if q.get("id") else None
                 return self._json({"positions": portfolio.positions(user["id"]), "rev": db.trade_rev(user["id"]),
@@ -169,9 +179,10 @@ class Handler(SimpleHTTPRequestHandler):
                 if not sym:
                     return self._json({"error": "unknown symbol"}, 400)
                 return self._json(pool.get_earnings(sym))   # at once; refreshes in the background
-            if url.path == "/api/quotes":                  # shared 10 s cache, filtered to this user's list
-                mine = {s["id"] for s in db.watchlist(user["id"])}
-                return self._json([x for x in pool.fetch_all_quotes() if x["id"] in mine])
+            if url.path == "/api/quotes":                  # all symbols of this user's lists; those of ?list= at most 10 s old
+                mine = {s["id"] for x in db.lists(user["id"]) for s in x["symbols"]}
+                hot = {s["id"] for s in db.watchlist(user["id"], lid=list_id(q))}
+                return self._json([x for x in pool.fetch_all_quotes(hot) if x["id"] in mine])
             if url.path == "/api/quote":                   # fast lane (UI-006): the chart's symbol, shared 1 s cache
                 sym = pool.symbol_by_id(q.get("id", ""))
                 if not sym:
@@ -209,14 +220,21 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._json({"error": "login required"}, 401)
             if url.path == "/api/watchlist/add":          # body {"yahoo": "<ticker>"} -> the symbol definition
                 d = pool.symbol_from_yahoo(str((data or {}).get("yahoo", "")).strip())
-                db.add_to_watchlist(user["id"], d, user["who"])
-                pool._quote_cache["t"] = 0                     # next /api/quotes includes the new symbol
+                db.add_to_watchlist(user["id"], d, user["who"], list_id(data))
                 return self._json(d)
             if url.path == "/api/watchlist/remove":       # body {"id": "<sid>"}; drawings are kept
-                db.remove_from_watchlist(user["id"], str(data.get("id", "")), user["who"])
+                db.remove_from_watchlist(user["id"], str(data.get("id", "")), user["who"], list_id(data))
                 return self._json({"ok": True})
             if url.path == "/api/watchlist/move":         # body {"id": "<sid>", "before": "<sid>" | null (= end)}
-                return self._json(db.move_in_watchlist(user["id"], str(data.get("id", "")), data.get("before"), user["who"]))
+                return self._json(db.move_in_watchlist(user["id"], str(data.get("id", "")), data.get("before"), user["who"], list_id(data)))
+            if url.path == "/api/lists/add":              # body {name, config?} -> {id}
+                return self._json({"id": db.add_list(user["id"], data.get("name"), data.get("config"), user["who"])})
+            if url.path == "/api/lists/update":           # body {list, name?, config?, place?}
+                db.update_list(user["id"], list_id(data), data.get("name"), data.get("config"), data.get("place"), user["who"])
+                return self._json({"ok": True})
+            if url.path in ("/api/lists/remove", "/api/lists/restore"):   # body {list}; hidden, never deleted
+                db.remove_list(user["id"], list_id(data), user["who"], restore=url.path.endswith("restore"))
+                return self._json({"ok": True})
             if url.path == "/api/settings":
                 if not isinstance(data, dict):
                     raise ValueError("settings must be a JSON object")
@@ -244,7 +262,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self._json({"error": str(e)}, 400)
 
     def log_message(self, fmt, *args):  # quieter console
-        if not any(p in str(args[0] if args else "") for p in ("/api/quote", "/api/settings", "/api/drawings", "/api/health", "/api/positions", "/login.html")):
+        if not any(p in str(args[0] if args else "") for p in ("/api/quote", "/api/settings", "/api/drawings", "/api/health", "/api/positions", "/api/lists", "/login.html")):
             super().log_message(fmt, *args)
 
 

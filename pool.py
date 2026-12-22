@@ -359,7 +359,8 @@ def fetch_quote(sym):
     return quote
 
 
-_quote_cache = {"t": 0, "data": None}
+_quotes = {}                                            # id -> (fetched at, quote) as last served
+COLD_AGE = 60                                           # seconds, for symbols of lists that are not on screen
 _quote_lock = threading.Lock()
 _good = {}                                              # id -> last quote that worked
 _backoff = {"until": 0.0}                               # after a Yahoo 429 ("too many requests")
@@ -372,27 +373,29 @@ def _note_429(e):
         print(f"[quotes] Yahoo 429: slowing down for {BACKOFF_S // 60} min", flush=True)
 
 
-def fetch_all_quotes(max_age=10):
-    """Quotes of every watched symbol. A symbol whose source fails keeps its last good quote plus `error`, so the
-    page can show the old price AND say that it is old."""
+def fetch_all_quotes(hot=None, max_age=10):
+    """Quotes of every watched symbol. `hot` = symbol ids of the list on screen: these are at most `max_age` s old, all others
+    COLD_AGE (several lists must not multiply the load on Yahoo); None = all of them fresh. A symbol whose source fails keeps
+    its last good quote plus `error`, so the page can show the old price AND say that it is old."""
     with _quote_lock:
-        if time.time() < _backoff["until"]:
+        now = time.time()
+        if now < _backoff["until"]:
             max_age = max(max_age, 60)
-        if _quote_cache["data"] and time.time() - _quote_cache["t"] < max_age:
-            return _quote_cache["data"]
 
-        def safe(s):
+        def load(s):
             try:
                 q = _good[s["id"]] = fetch_quote(s)
-                return q
             except Exception as e:
                 _note_429(e)
-                return {**_good.get(s["id"], {"id": s["id"]}), "error": str(e)}
+                q = {**_good.get(s["id"], {"id": s["id"]}), "error": str(e)}
+            _quotes[s["id"]] = (now, q)
 
+        syms = load_symbols()
+        age = lambda s: max_age if hot is None or s["id"] in hot else max(max_age, COLD_AGE)
+        due = [s for s in syms if now - _quotes.get(s["id"], (0, None))[0] >= age(s) - 0.5]
         with ThreadPoolExecutor(max_workers=8) as ex:
-            data = list(ex.map(safe, load_symbols()))
-        _quote_cache.update(t=time.time(), data=data)
-        return data
+            list(ex.map(load, due))
+        return [_quotes[s["id"]][1] for s in syms]
 
 
 # ---------- fast lane (UI-006): the symbol on the chart, every 1 s (the watchlist stays on the 10 s cache above)

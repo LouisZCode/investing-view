@@ -66,7 +66,7 @@ flowchart LR
 | File | Tracked in git | Role |
 |---|---|---|
 | `server.py` | ✅ | HTTP server: static files + `/api/*` routes, login (cookie) / API-key auth, `POST /mcp` (agents), hourly scheduler thread. |
-| `mcp_tools.py` | ✅ | MCP server logic (JSON-RPC 2.0 by hand, stdlib): `initialize`, `tools/list`, `tools/call`, `ping`; 22 tools (§11.5), strict argument checks. Called in-process by `server.py`. |
+| `mcp_tools.py` | ✅ | MCP server logic (JSON-RPC 2.0 by hand, stdlib): `initialize`, `tools/list`, `tools/call`, `ping`; 25 tools (§11.5), strict argument checks. Called in-process by `server.py`. |
 | `portfolio.py` | ✅ | Positions and profit (FEATURE-008): FIFO over the recorded trades, broker snapshot + later trades, trade validation, 2-year range, `overview` (everything an agent needs about a symbol). |
 | `tests/test_core.py` | ✅ | Offline tests (throwaway database, no network): `python3 -m unittest discover tests`. |
 | `db.py` | ✅ | SQLite store (stdlib `sqlite3`): schema, scrypt passwords, sessions, API keys, catalog, per-user watchlist/settings/drawings. |
@@ -97,7 +97,10 @@ flowchart LR
 | POST | `/api/login` | `{ok:true}` + `Set-Cookie` | body `{username, password}`; wrong → 401 after a 1 s delay |
 | POST | `/api/logout` | `{ok:true}`, cookie cleared | deletes the session row |
 | GET | `/api/me` | `{username}` | |
-| GET | `/api/symbols` | this user's watchlist (symbol definitions, in order) | |
+| GET | `/api/lists` | `{lists: [{id, name, main, config: {cols, show}, symbols}], rev}` | everything the page needs about the user's lists |
+| POST | `/api/lists/add` · `/update` · `/remove` · `/restore` | `{id}` / `{ok}` | bodies `{name, config?}` · `{list, name?, config?, place?}` · `{list}`; removed = hidden with symbols and look |
+| GET | `/api/columns?list=` | `{id: {high, eps, next, estimated}}` | slow-moving data for the High / P/E / Earn columns |
+| GET | `/api/symbols` | the main list (symbol definitions, in order) | not used by the page any more |
 | GET | `/api/search?q=<text>` | `[{yahoo, name, type, exchange, id}]` | Yahoo search (keyless), chartable types only; `id` set = already on this user's list |
 | POST | `/api/watchlist/remove` | `{ok:true}` | body `{id}`; sets `status = removed` (hidden; row, drawings and catalog entry stay, re-adding reactivates it); not active → 400 |
 | GET | `/api/watchlist/removed` | hidden symbols (definitions) | **not used by the UI** (owner decision 2026-12-08: no "show removed" view; the way back is adding the symbol again with "+"). Kept for agents/diagnostics |
@@ -110,7 +113,7 @@ Every write route (add, remove, move, drawings) logs to `events` with the caller
 | GET | `/api/positions[?id=]` | `{positions: {id: {shares, avg, as_of, source, realized, trades, incomplete}}, trades[], rev}` | `trades` = those of `id` |
 | GET | `/api/range?id=` | `{high, high_date, low, low_date, …}` | 2-year range from daily candles |
 | GET | `/api/candles?id=<id>&tf=<1m\|1h\|1W\|1M>` | `{id, tf, source, ticker, tz, fetched, bars[]}` | short in-memory cache; if Yahoo fails, the last good candles with `stale` (seconds) + `error_source` |
-| GET | `/api/quotes` | array of quotes, one per symbol on **this user's** list | shared fetch of all watched symbols (8 parallel), **cached 10 s** |
+| GET | `/api/quotes?list=` | quotes of all symbols on **this user's** lists | symbols of `list` at most 10 s old, the others 60 s (`pool.COLD_AGE`), so more lists don't multiply the load on Yahoo |
 | GET | `/api/quote?id=<id>` | one quote (same fields) or `{id, backoff: s}` | **fast lane (UI-006)**: the chart polls its symbol every 1 s while the tab is visible; shared 1 s cache per symbol; an answer with an older trade time than the one served is dropped; a Yahoo 429 pauses the fast lane 5 min (the 10 s list poll keeps running) |
 | GET | `/api/settings` | this user's settings or `{}` | |
 | GET | `/api/fundamentals?id=<id>` | `{eps, quarters[{end, eps}], entity, concept, source, pending}` or `{eps: null, reason}` | trailing-12-month diluted EPS from SEC EDGAR, cached 12 h in memory (6 h while `pending`) |
@@ -118,7 +121,7 @@ Every write route (add, remove, move, drawings) logs to `events` with the caller
 | POST | `/api/settings` | `{ok:true}` | body = full settings object; must be a JSON object |
 | GET | `/api/drawings?id=<id>` | this user's own drawings (layer `user`) or `[]` | id must be in the symbol catalog |
 | GET | `/api/drawings?id=<id>&layer=agent` | `{drawings, rev}` | all agents' drawings for the symbol + the layer revision |
-| GET | `/api/drawings/rev?id=<id>` | `{rev, trades}` | `rev` = id of the newest agent drawing event, `trades` = of the newest trade / position event; the chart polls it every 2 s |
+| GET | `/api/drawings/rev?id=<id>` | `{rev, trades, lists}` | `rev` = id of the newest agent drawing event, `trades` = of the newest trade / position event, `lists` = of the newest list change; the chart polls it every 2 s |
 | POST | `/api/drawings?id=<id>` | browser: `{ok:true}`; agent key: `{rev, clean}` | body = whole array. **Browser** → its `user` layer (`[]` deletes the row). **Agent key** → that agent's own set in the `agent` layer (its drawings not in the body are deleted, other agents' stay; missing `id` → `ag_…`, `group` forced to `agent:<key label>`). An agent asking for `layer=user` → 400 |
 | POST | `/api/drawings/patch?id=<id>` | `{rev, clean}` | body `{upsert: [drawings], delete: [ids], rev}`, agent layer only. Browser: edit/delete any agent drawing (no new ones); agent: only its own group. `clean` = nobody else changed the layer since `rev` |
 
@@ -138,7 +141,9 @@ Candles / fundamentals / earnings accept any symbol in the shared catalog (not o
 | `sessions` | sha256(cookie token) | `user_id`, `expires` (30 days); cleaned on each login |
 | `api_keys` | sha256(key) | `user_id`, `name`, `last_used`; key shown once at creation (`iv_…`) |
 | `symbols` | `id` | `def` = the symbol definition JSON below (shared catalog) |
-| `watchlist` | (`user_id`, `symbol_id`) | `pos` (REAL, display order; REAL so drag-reorder can insert between two rows), `status` (`active` \| `removed`: rows are **never deleted**, removed = hidden), `added_at`/`added_by`, `removed_at`/`removed_by` (actor) |
+| `lists` | `id` | WL-004: `user_id`, `name`, `is_main` ("Portfolio": can't be removed), `pos`, `config` = `{cols: [...], show: {element: bool}}` (only what differs from the defaults in `db.py`), `status` |
+| `list_items` | (`list_id`, `symbol_id`) | `pos` (REAL, so drag-reorder can insert between two rows), `status` (`active` \| `removed`: rows are **never deleted**), `added_at`/`added_by`, `removed_at`/`removed_by` |
+| `watchlist` | (`user_id`, `symbol_id`) | **legacy** (one list per user, until 2026-12-22): copied once into `lists` / `list_items` by `db._make_main`, no longer read or written |
 | `settings` | `user_id` | `data` = settings JSON |
 | `trades` | `id` | one buy or sell: `user_id`, `symbol_id`, `side`, `date`, `qty`, `price`, `fees`, `note`, `status` (`active` \| `removed`, never deleted) |
 | `positions` | (`user_id`, `symbol_id`) | the broker's own numbers: `shares`, `avg`, `as_of`, `source` |
@@ -287,6 +292,8 @@ loops:    every 10 s  pollQuotes → renderWatchlist + applyLive
 | `fade` / `unfade` | risk zones are painted fainter on 1m/1h; the real value is what gets saved |
 | `chartCache` / `prefetch` | charts seen or preloaded open at once, then refresh; the rest of the list is preloaded one by one |
 | `renderWatchlist()` | Last (+ `pre`/`post`/`15m`/`old` tag), Chg%, Ext; `RT` badge for Tradegate symbols, white dot = owned. Colors follow the candles (`cfg.wlColors`, UI-001). ↑/↓ = symbol, 1–4 = timeframe |
+| `loadLists` / `openList` / `applyShow` / `saveList` (WL-004) | `cur` = the open list, `symbols` = its symbols, `catalog` = every symbol on any list. Name button = menu, "Edit" = name, columns (`COLS`, max 4), chart elements (`SHOW`), order, remove. **On/off of chart elements belongs to the list** (`show`), colors and thickness to the user (`cfg`). The top-bar buttons change the open list |
+| `agent.snap` / `agent.hidden` | agent drawings on the chart / hidden by the open list. Hidden ones are in neither the manager nor `snap`, so the save-by-difference never takes them for deleted |
 | `openPanel(target)` | settings popover for `"candles"` or an MA id; every change → apply + `saveSettings()` (debounced 300 ms POST) |
 | `chart.subscribeClick` | armed drawing tool or `hoveredObjectId` starting with `lwcd:` → it's a drawing click, close the panel; else `param.hoveredSeries` → candles or MA → `openPanel`; empty space → close |
 | `drawings` (`DrawingManager`) | the drawing engine on the candle series (`bars` getter, magnet off). Mouse/keys built in: click to place an armed tool, drag anchors, Delete removes, Escape cancels. **No toolbar yet**; arm a tool from the console: `iv.drawings.setTool("trend-line")` |
@@ -357,7 +364,7 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 
 ## 11. Agents & MCP (v3, 2026-12-22, local)
 
-> **Built (v3, local):** `POST /mcp` in `server.py` + `mcp_tools.py` (22 tools) + `recipes.py`. Registered in Luis's pi
+> **Built (v3, local):** `POST /mcp` in `server.py` + `mcp_tools.py` (25 tools) + `recipes.py`. Registered in Luis's pi
 > (`~/.pi/agent/mcp.json`, entry `investingview`, URL + key from the macOS Keychain). v2 = the first real use's wish list
 > (watchlist editing, daily prices, many pins per call, delete by id, structured answers, short instructions).
 > v3 = overview, trades and positions, prices as compact `columns` + `rows`. Still open (MCP-001): free-form drawing, a stdio bridge for stdio-only apps, friends (SHARE-001).
@@ -370,7 +377,7 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 "investingview": {"url": "http://localhost:8790/mcp",
   "headers": {"Authorization": "!echo Bearer $(security find-generic-password -s investingview-mcp -a pi -w)"}}
 ```
-4. Check: `pi mcp list` → `investingview: connected, 22 tools`. Then ask the agent e.g. "draw the 2-year risk zones and discount lines on NVDA". The server must run (`python3 server.py`); the log shows each call: `[mcp] luis pi draw_risk_zones ok`.
+4. Check: `pi mcp list` → `investingview: connected, 25 tools`. Then ask the agent e.g. "draw the 2-year risk zones and discount lines on NVDA". The server must run (`python3 server.py`); the log shows each call: `[mcp] luis pi draw_risk_zones ok`.
 
 **Protocol (hand-written, stdlib):** `initialize` echoes the client's `protocolVersion` if known (2024-11-05 … 2025-11-25, else the newest), capabilities `{tools}`, `instructions` = a ~120-word summary (`INSTRUCTIONS`; the full guide only via `get_drawing_guide`); notifications → 202; `ping`; `tools/list`; `tools/call` → `{content: [{type: "text"}], structuredContent, isError}`: **`structuredContent`** = the data as an object (codemode scripts use it directly), the text = the same as compact JSON (recipe results: the summary sentence first, then the ids). Batch tools (`add_symbols`, `remove_symbols`, `get_daily_closes`) do what they can and list per-item `failed` entries; `draw_trade_pins` / `delete_drawings` are all-or-nothing. Unknown method → -32601. Errors inside tools are `isError: true` with one sentence the LLM can act on.
 
@@ -381,7 +388,7 @@ All sources are **unofficial website endpoints**, personal use only, no API keys
 | Add / move / remove symbols (`/api/watchlist/*`) | WL-001/002/003 | ✅ built (MCP tools for them: later) |
 | Agent drawing layer + live refresh + hover text + text editor | DRAW-002 | ✅ built (§4, §5 Drawings, §7) |
 | Drawing recipes as code (`recipes.py`, `manage.py draw`) | MCP-001 A | ✅ built |
-| MCP endpoint `/mcp` + 22 tools, registered in pi | MCP-001 B | ✅ built (local) |
+| MCP endpoint `/mcp` + 25 tools, registered in pi | MCP-001 B | ✅ built (local) |
 | Free-form drawing, stdio bridge | MCP-001 | open |
 | Create / revoke agent keys in the app | MCP-002 | planned (CLI `manage.py key add` ✅ exists) |
 | Reaching the server from friends' machines | SHARE-001 | open (Tailscale / own copy / tunnel) |
@@ -435,6 +442,7 @@ One tool layer (`mcp_tools.py`), called in-process by the `/mcp` route: same fun
 | Tool | Backend | Notes |
 |---|---|---|
 | **`get_symbol_overview(symbols[])`** | `portfolio.overviews` | price + freshness, 2-year range, P/E, earnings, position with profit; start here |
+| **`create_list`** / **`update_list`** / **`remove_list`** | `db.add_list` / `update_list` / `remove_list` | name, columns, chart elements, place; the watchlist tools below take `list` (name, default Portfolio) |
 | **`get_positions`** / **`list_trades(symbol)`** | `portfolio.positions` / `db.trades` | |
 | **`record_trades(symbol, trades[])`** | `portfolio` checks + `db.add_trades` | price must fit that day; a repeated call adds nothing twice; one bad trade = nothing saved |
 | **`remove_trades(ids[])`** / **`set_position(…)`** | `db.*` | hidden, never deleted / the broker's own shares + average win over the computed ones |
@@ -495,3 +503,4 @@ Tool errors return MCP `isError: true` with one plain sentence the LLM can act o
 | 2026-12-11 | Layout follows the window (UI-007) | `c0f19df` | CSS only: watchlist `clamp(260px, 25vw, 340px)`; top bar `nowrap` buttons, status text shrinks first (ellipsis), then the bar wraps to a 2nd row; narrow watchlist tightens cells (container query); under 700 px the watchlist moves below the chart (34%); `100dvh`, no page scroll. Tested 1440 / 1280 / 960 / 720 / 600 / 420 px wide + 450 px high: no overflow, no wrapped button, all 4 watchlist columns fit |
 | 2026-12-11 | Menu bar app (OPS-001) | `6108c5b` | `/Applications/Investing View.app` (Swift, `NSStatusItem`, no Dock icon): launch = server + chart, Quit = server off; one-time Desktop prompt instead of Full Disk Access. Tested: start via app (server = child of the app), Quit frees the port, relaunch, server killed → app restarts it on Open, hand-started server kept on Quit, pi MCP connected. Replaces `ops/autostart.sh` (LaunchAgent, blocked by TCC) |
 | 2026-12-22 | Audit: reliability, positions, clearer chart, MCP v3, speed (AUDIT-001) | `148eba1` | `trades` + `positions` tables, `portfolio.py`, `/api/health` `/api/positions` `/api/range`; in-memory candle cache with last-good fallback; earnings in the background; freshness shown; daily backups; trade marks + average line computed from trades; colors with one meaning; tests |
+| 2026-12-22 | Several lists, each with its own look (WL-004) | `HASH` | `lists` + `list_items` (old `watchlist` copied once into "Portfolio"); all watchlist routes and MCP tools take a list; columns and chart elements per list; `/api/lists*`, `/api/columns`; quotes of lists off screen every 60 s; MCP `create_list`, `update_list`, `remove_list` |
