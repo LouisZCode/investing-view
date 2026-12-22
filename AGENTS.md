@@ -29,7 +29,7 @@ The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs a
 9. **No CLAUDE.md with content.** Rules live here.
 
 ## Owner preferences (Luis)
-- Candles: **up = red, down = green** (buys great companies when they fall). Stored in his account's settings, not in defaults.
+- Candles: **up = red, down = green** (buys great companies when they fall). Stored in his account's settings, not in defaults. **Percentages are the opposite: positive = green, negative = red**, always; never tie them to the candle colors.
 - Moving averages in **blue** tones. SMA 50 / SMA 200 on by default.
 - Timeframes used: 1m, 1h, 1W, 1M.
 - Workflow: explain first, present numbered proposals, wait for approval; then implement, test, commit + push.
@@ -65,6 +65,7 @@ The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs a
 | 2026-12-22 | Back to Luis's color code: buy = red, sell = blue, average = blue, discount lines under 25% = red; zones stay orange / cyan | Luis: those colors were chosen psychologically; the new white / grey / orange lost that |
 | 2026-12-22 | Zones and the −25% / −50% lines too: expensive = red, cheap = green (all original recipe colors again) | Luis asked for the full original code |
 | 2026-12-22 | Several lists; the main one is "Portfolio" and stays; on/off of chart elements belongs to the list, colors to the user | Luis: watch other stocks separately, each list with the elements he wants |
+| 2026-12-22 | Watchlist and legend %: positive = green, negative = red, fixed; candles keep up = red, down = green | Luis: the % must stay standard; the audit had tied it to the candle colors |
 
 ## Manager & Context Masters organization (installed 2026-12-04)
 

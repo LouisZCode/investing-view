@@ -252,7 +252,6 @@ const DEFAULTS = {
     ema20:  { on: false, color: "#2962ff", width: 2 },
     ema50:  { on: false, color: "#ab47bc", width: 2 },
   },
-  wlColors: "candles",                         // watchlist %: "candles" = same colors as the candles, "standard" = green up
   trades: true,                                // trade marks + average line; "Trades N" button toggles
   agentDrawings: true,                         // show what agents drew (DRAW-002); "Agent N" button toggles
   fit: false,                                  // "Fit" button (UI-003): price scale fits the candles only, TradingView-like
@@ -263,7 +262,6 @@ function mergeSettings(saved = {}) {
   cfg.candles = { ...DEFAULTS.candles, ...saved.candles };
   MAS.forEach(m => cfg.mas[m.id] = { ...DEFAULTS.mas[m.id], ...saved.mas?.[m.id] });
   cfg.agentDrawings = saved.agentDrawings ?? DEFAULTS.agentDrawings;
-  cfg.wlColors = saved.wlColors ?? DEFAULTS.wlColors;
   cfg.trades = saved.trades ?? DEFAULTS.trades;
   cfg.fit = saved.fit ?? DEFAULTS.fit;
   cfg.fitMargins = { ...DEFAULTS.fitMargins, ...saved.fitMargins };
@@ -314,8 +312,6 @@ const volColor = b => (b.close >= b.open ? cfg.candles.up : cfg.candles.down) + 
 function applyCandleColors() {
   const { up, down, priceLine } = cfg.candles;
   candles.applyOptions({ upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, priceLineColor: priceLine || "" });
-  const same = cfg.wlColors === "candles", root = document.documentElement.style;   // one meaning per color: up is up everywhere
-  root.setProperty("--up", same ? up : "#26a69a"); root.setProperty("--down", same ? down : "#ef5350");
   if (bars.length) volume.setData(bars.map(b => ({ time: b.time, value: b.volume, color: volColor(b) })));
 }
 function applyMA(m) {
@@ -358,6 +354,7 @@ const sym = id => catalog.get(id);
 const inList = id => symbols.some(s => s.id === id);
 const fmt = (v, d) => v == null ? "" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 const pct = v => v == null ? "" : (v >= 0 ? "+" : "") + v.toFixed(2) + "%";
+// a % is always green = positive, red = negative, whatever the candle colors are (Luis, UI-001)
 const cls = v => v == null ? "dim" : v >= 0 ? "up" : "down";
 // top right: a message for 6 s, otherwise how fresh the price is (renderFresh)
 let msgUntil = 0;
@@ -492,12 +489,6 @@ function openPanel(target, x, y) {
     if (!cfg.candles.priceLine) pl.querySelectorAll(".sw").forEach(s => s.classList.remove("on"));
     pl.appendChild(auto);
     panel.appendChild(pl);
-    const wl = document.createElement("div"); wl.className = "row";
-    wl.innerHTML = `<label>Watchlist</label>` + [["candles", "like candles"], ["standard", "green = up"]].map(([k, t]) =>
-      `<span class="w ${cfg.wlColors === k ? "on" : ""}" data-k="${k}" style="width:auto;padding:0 8px">${t}</span>`).join("");
-    wl.addEventListener("click", e => { const k = e.target.dataset.k; if (!k) return; cfg.wlColors = k; applyCandleColors(); saveSettings();
-      wl.querySelectorAll(".w").forEach(x => x.classList.toggle("on", x.dataset.k === k)); });
-    panel.appendChild(wl);
   }
   panel.hidden = false;
   const box = document.getElementById("chart").getBoundingClientRect();     // keep inside the chart

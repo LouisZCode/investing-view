@@ -209,7 +209,7 @@ WAL mode (browser + scheduler + agents read while one writes). Passwords/tokens/
 ```json
 {"candles": {"up": "#ef5350", "down": "#26a69a", "priceLine": "#ab47bc"},   // priceLine "" = last candle's color
  "mas": {"sma50": {"on": true, "color": "#42a5f5", "width": 2}, "sma200": {...}, "ema20": {...}, "ema50": {...}},
- "wlColors": "candles", "trades": true, "agentDrawings": true, "fit": false, "fitMargins": {"top": 0.1, "bottom": 0.08}}
+ "trades": true, "agentDrawings": true, "fit": false, "fitMargins": {"top": 0.1, "bottom": 0.08}}
 ```
 Defaults live in `index.html` (`DEFAULTS`); the file only overrides. Missing keys fall back to defaults.
 **On/off of chart elements lives in the list since 2026-12-22** (§7.1): `mas.*.on` is only the fallback, `trades` and `agentDrawings` were copied once into Portfolio.
@@ -318,7 +318,7 @@ loops:    1 s     pollFast      price of the chart's symbol
 | `renderFresh` / `isOld` | top right: Live · time, Delayed N min, Closed, or ⚠ Old price; old rows go grey |
 | `fade` / `unfade` | risk zones are painted fainter on 1m/1h; the real value is what gets saved |
 | `chartCache` / `prefetch` | charts seen or preloaded open at once, then refresh; the rest of the list is preloaded one by one |
-| `renderWatchlist()` | Last (+ `pre`/`post`/`15m`/`old` tag), Chg%, Ext; `RT` badge for Tradegate symbols, white dot = owned. Colors follow the candles (`cfg.wlColors`, UI-001). ↑/↓ = symbol, 1–4 = timeframe |
+| `renderWatchlist()` | Last (+ `pre`/`post`/`15m`/`old` tag), Chg%, Ext; `RT` badge for Tradegate symbols, white dot = owned. **% is always green = positive, red = negative**, independent of the candle colors (`cls`, `--up` / `--down`, UI-001). ↑/↓ = symbol, 1–4 = timeframe |
 | `loadLists` / `openList` / `applyShow` / `saveList` (WL-004) | `cur` = the open list, `symbols` = its symbols, `catalog` = every symbol on any list. Name button = menu, "Edit" = name, columns (`COLS`, max 4), chart elements (`SHOW`), order, remove. **On/off of chart elements belongs to the list** (`show`), colors and thickness to the user (`cfg`). The top-bar buttons change the open list |
 | `agent.snap` / `agent.hidden` | agent drawings on the chart / hidden by the open list. Hidden ones are in neither the manager nor `snap`, so the save-by-difference never takes them for deleted |
 | `openPanel(target)` | settings popover for `"candles"` or an MA id; every change → apply + `saveSettings()` (debounced 300 ms POST) |

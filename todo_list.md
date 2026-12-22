@@ -393,6 +393,8 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 
 **Solution (2026-12-22):** (`148eba1`) P1: watchlist colors follow the candle colors; switch in the candle panel ("Watchlist: like candles / green = up").
 
+**Update 2026-12-22 (Luis):** percentages stay positive = green, negative = red (P2, without a setting). The switch is removed; only the candles are up = red, down = green.
+
 ## PERF-001: `data/` cache is write-only (opened 2026-12-04, Agent)
 
 **Situation:** `fetch_candles` writes `data/<id>_<tf>.json` but never reads it. Every chart switch refetches everything from Yahoo (1h = 2 years of bars).
