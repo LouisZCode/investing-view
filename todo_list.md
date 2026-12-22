@@ -438,4 +438,4 @@ Sources tested 2026-12-04: SEC `submissions` 8-K item 2.02 = exact past earnings
 
 **Update 2026-12-22 (Luis):** P2, plus hover with expected vs actual EPS and revenue like TradingView, and the diamond green (both beat), red (both missed) or yellow (mixed).
 
-**Solution (2026-12-22):** (`HASH`) as above; TradingView's symbol data replaces Nasdaq. How it works: `ARCHITECTURE.md` §6. **To check at the first real reports (late January 2027):** how fast TradingView shows a new result, and the P/E on the evening itself.
+**Solution (2026-12-22):** (`b140c5f`) as above; TradingView's symbol data replaces Nasdaq. How it works: `ARCHITECTURE.md` §6. **To check at the first real reports (late January 2027):** how fast TradingView shows a new result, and the P/E on the evening itself.
