@@ -63,6 +63,7 @@ The drawing toolbar (FEATURE-001) is low priority: the LLM draws; Luis designs a
 | 2026-12-22 | Trades are data (`trades`, `positions`), not pins; marks, average line and profit are computed; FIFO; the broker's own numbers win | Luis approved the audit's 5 proposals; pins carried shares only as text; FIFO matches the broker |
 | 2026-12-22 | One meaning per color: red/green = price only, orange = expensive, cyan = cheap, white = own trades/average, blue = MAs; watchlist follows the candle colors (switchable) | Red had five meanings; average line and SMA 200 were the same blue |
 | 2026-12-22 | Back to Luis's color code: buy = red, sell = blue, average = blue, discount lines under 25% = red; zones stay orange / cyan | Luis: those colors were chosen psychologically; the new white / grey / orange lost that |
+| 2026-12-22 | Zones and the −25% / −50% lines too: expensive = red, cheap = green (all original recipe colors again) | Luis asked for the full original code |
 
 ## Manager & Context Masters organization (installed 2026-12-04)
 

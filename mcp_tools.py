@@ -320,10 +320,10 @@ TOOLS = [
       "limit": {"type": "integer", "description": "last N bars (default 200, max 1000)"}}, ["symbol"], t_candles),
     ("get_daily_closes", "Daily closing prices for up to 25 symbols in one call, as [date, close] pairs (also symbols not on the watchlist).",
      {"symbols": SYMS, "days": {"type": "integer", "description": "last N trading days (default 30, max 3650)"}}, ["symbols"], t_closes),
-    ("draw_risk_zones", "Recipe: orange (expensive) and cyan (cheaper) halves of the last N years' high–low range. "
+    ("draw_risk_zones", "Recipe: red (expensive) and green (cheaper) halves of the last N years' high–low range. "
      "Returns the high, low and middle with dates.",
      {"symbol": SYM, "years": {"type": "number", "description": "window in years (default 2)"}}, ["symbol"], t_zones),
-    ("draw_discount_lines", "Recipe: lines at −10% (red), −25% and −50% (cyan) below the 2-year high; label = the %, exact price on hover.",
+    ("draw_discount_lines", "Recipe: lines at −10% (red), −25% and −50% (green) below the 2-year high; label = the %, exact price on hover.",
      {"symbol": SYM, "levels": {"type": "array", "items": {"type": "integer"}, "description": "percentages, default [10, 25, 50]"}},
      ["symbol"], t_discount),
     ("draw_average_line", "Recipe: blue line at an average buy price. Not needed when trades or a position are recorded.",

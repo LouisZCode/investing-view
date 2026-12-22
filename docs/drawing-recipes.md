@@ -20,12 +20,11 @@ Zones and discount lines (recipes 3 and 4) are drawings as before.
 5. **Colors** (fixed meaning, the person reads them at a glance):
    | Color | Hex | Means |
    |---|---|---|
-   | orange | `#ff9800` | expensive / riskier zone |
-   | cyan | `#4dd0e1` | cheaper / less risky zone · discount lines from 25% |
-   | red | `#ef5350` | a buy · discount lines under 25% |
+   | red | `#ef5350` | a buy · expensive / riskier zone · discount lines under 25% |
    | blue | `#2962ff` | a sell · the average price |
+   | green | `#26a69a` | cheaper / less risky zone · discount lines from 25% |
 
-   Luis's own code for buys, sells, average and the first discount line: don't change it (tried white / grey / orange on 2026-12-22, he asked for these back).
+   Luis's own code: don't change it (other colors were tried on 2026-12-22, he asked for these back).
 6. **Window and high/low:** "the last 2 years" = daily candles from today minus 2 years to today. High = highest daily *high*, low = lowest daily *low* in that window (not closes). Say which dates they came from in the `tip`.
 7. Send only the style keys you need; the chart fills the rest from its defaults.
 8. **Minus sign:** write percentages with a true minus `−` (U+2212), e.g. `−25%`.
@@ -58,7 +57,7 @@ When: the person holds the stock. Shows the average buy price.
 ```
 
 ## 3. Risk zones (2-year range)
-When: to show where the price sits in its 2-year range. Orange half = expensive / riskier to buy, cyan half = cheaper / less risky.
+When: to show where the price sits in its 2-year range. Red half = expensive / riskier to buy, green half = cheaper / less risky.
 - ids `zone-expensive`, `zone-cheap`
 - middle = (high + low) / 2 (not the median close)
 - two `rectangle`s from the window start to today, **extended both ways** (`extendLeft` + `extendRight`: the bands run across the whole chart, Luis 2026-12-08)
@@ -66,22 +65,22 @@ When: to show where the price sits in its 2-year range. Orange half = expensive 
 ```json
 {"id": "zone-expensive", "kind": "rectangle",
  "points": [{"time": <window start>, "price": <high>}, {"time": <today>, "price": <middle>}],
- "style": {"color": "#ff9800", "width": 0, "fillBackground": true, "backgroundColor": "#ff9800",
+ "style": {"color": "#ef5350", "width": 0, "fillBackground": true, "backgroundColor": "#ef5350",
            "transparency": 85, "extendLeft": true, "extendRight": true}}
 {"id": "zone-cheap", "kind": "rectangle",
  "points": [{"time": <window start>, "price": <middle>}, {"time": <today>, "price": <low>}],
- "style": {"color": "#4dd0e1", "width": 0, "fillBackground": true, "backgroundColor": "#4dd0e1",
+ "style": {"color": "#26a69a", "width": 0, "fillBackground": true, "backgroundColor": "#26a69a",
            "transparency": 85, "extendLeft": true, "extendRight": true}}
 ```
 
 ## 4. Discount lines
 When: to show how far below the high a price is. Reference = the 2-year high (state it in the `tip`; on PLTR it was also the all-time high).
 - ids `discount-10`, `discount-25`, `discount-50`
-- price = high × (1 − p): −10% **red**, −25% and −50% **cyan** (other levels: under 25% red, 25% and more cyan). Re-drawing with other levels removes this agent's old discount lines
+- price = high × (1 − p): −10% **red**, −25% and −50% **green** (other levels: under 25% red, 25% and more green). Re-drawing with other levels removes this agent's old discount lines
 - `horizontal-line`, label = only the percentage, **on the right** end of the line; **no price box on the axis** (the person wants the %, not the price, highlighted); the exact price goes in `tip`
 ```json
 {"id": "discount-25", "kind": "horizontal-line", "points": [{"time": <today>, "price": 159.70}],
- "style": {"color": "#4dd0e1", "width": 2, "text": "−25%", "textColor": "#4dd0e1",
+ "style": {"color": "#26a69a", "width": 2, "text": "−25%", "textColor": "#26a69a",
            "horzLabelsAlign": "right", "showPriceLabels": false},
  "tip": "−25% from the high 212.94 (12 Oct 2026)\n= 159.70"}
 ```

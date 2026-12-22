@@ -13,8 +13,9 @@ import db
 import pool
 import portfolio
 
-EXPENSIVE, CHEAP = "#ff9800", "#4dd0e1"                 # risk zones; CHEAP also = discount lines from 25%
-BUY, SELL, AVG, NEAR = "#ef5350", "#2962ff", "#2962ff", "#ef5350"   # Luis's own code (2026-12-08, back 2026-12-22); NEAR = discount under 25%
+# Luis's own color code (2026-12-08; other colors tried on 2026-12-22, he asked for these back). NEAR = discount under 25%
+EXPENSIVE, CHEAP = "#ef5350", "#26a69a"                 # risk zones; CHEAP also = discount lines from 25%
+BUY, SELL, AVG, NEAR = "#ef5350", "#2962ff", "#2962ff", "#ef5350"
 MINUS = "\u2212"                                   # true minus sign for labels: −25%
 
 
@@ -73,7 +74,7 @@ def _save(uid, sid, label, via, upsert, delete=(), summary=""):
 
 # ---------------------------------------------------------------- recipes
 def risk_zones(uid, sid, label, years=2, via="cli"):
-    """Recipe 3: orange half (high → middle) and cyan half (middle → low) of the `years` range, see-through, no text,
+    """Recipe 3: red half (high → middle) and green half (middle → low) of the `years` range, see-through, no text,
     extended to both chart edges (the price band, not the time window, is what matters)."""
     w = window(sid, years)
     sym, mid = w["sym"], round((w["high"] + w["low"]) / 2, 4)
@@ -90,7 +91,7 @@ def risk_zones(uid, sid, label, years=2, via="cli"):
 
 
 def discount_lines(uid, sid, label, levels=(10, 25, 50), years=2, via="cli"):
-    """Recipe 4: lines at high × (1 − p). Under 25% red, 25% and more cyan. Label = only the % on the right,
+    """Recipe 4: lines at high × (1 − p). Under 25% red, 25% and more green. Label = only the % on the right,
     no axis price box, exact price in the hover text. Old levels of this agent that are not in `levels` go."""
     levels = sorted({int(p) for p in levels})
     if not levels or any(not 0 < p < 100 for p in levels):
